@@ -101,7 +101,7 @@ int main() {
         90.0, 96.0, 100.0, 110.0, 114.0,
     };
     constexpr std::array<uint32_t, 4> targets{60, 90, 100, 120};
-    constexpr std::array<size_t, 4> maximumMultipliers{2, 3, 4, 5};
+    constexpr std::array<size_t, 5> maximumMultipliers{2, 3, 4, 5, 6};
     constexpr std::array<bool, 2> stableCadenceOptions{false, true};
 
     std::cout << "base_fps,target_fps,max_multiplier,smooth_cadence,"

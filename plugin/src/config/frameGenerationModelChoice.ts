@@ -1,7 +1,6 @@
 import {
   FRAME_GENERATION_MODEL,
   LSFG_MODEL,
-  PERFORMANCE_MODE,
   type ConfigurationData,
 } from "./configSchema";
 import t from "../i18n/i18n";
@@ -11,71 +10,46 @@ export const LSFG_MODEL_3_1 = "lsfg-3.1";
 export const LSFG_MODEL_4_0 = "lsfg-4.0";
 
 /**
- * Model picker entries. LSFG 3.1 Quality and LSFG 3.1 Performance share the
- * restart-bound `lossless-scaling` model and `lsfg-3.1` LSFG model, and differ
- * only by the live `performance_mode` field. LSFG 4.0 is a restart-bound LSFG
- * model of its own.
+ * Model picker entries. Changing entry needs a game restart. LSFG 3.1 has two
+ * variants, chosen with the live `performance_mode` field.
  */
-export type FrameGenerationModelChoice =
-  | "mako-fg"
-  | "lsfg-quality"
-  | "lsfg-performance"
-  | "lsfg-4.0";
+export type FrameGenerationModelChoice = "mako-fg" | "lsfg-3.1" | "lsfg-4.0";
 
-type ModelChoiceConfig = Pick<
-  ConfigurationData,
-  | "frame_generation_model"
-  | "lsfg_model"
-  | "performance_mode"
-  | "ultra_performance"
->;
+export const FRAME_GENERATION_MODEL_CHOICES: readonly FrameGenerationModelChoice[] =
+  ["mako-fg", "lsfg-4.0", "lsfg-3.1"];
+
+/** The model a running game reports, with its LSFG 3.1 variant. */
+export type FrameGenerationRuntimeModel =
+  "mako-fg" | "lsfg-quality" | "lsfg-performance" | "lsfg-4.0";
 
 export function frameGenerationModelChoice(
-  config: ModelChoiceConfig,
+  config: Pick<ConfigurationData, "frame_generation_model" | "lsfg_model">,
 ): FrameGenerationModelChoice {
   if (config.frame_generation_model === "mako-fg") return "mako-fg";
-  if (config.lsfg_model === LSFG_MODEL_4_0) return "lsfg-4.0";
-  return config.ultra_performance || config.performance_mode
-    ? "lsfg-performance"
-    : "lsfg-quality";
+  return config.lsfg_model === LSFG_MODEL_4_0 ? "lsfg-4.0" : "lsfg-3.1";
 }
 
-/**
- * LSFG 4.0 sits directly below MAKO FG. Ultra Performance always runs LSFG 3.1
- * Performance, so it hides LSFG 3.1 Quality.
- */
-export function frameGenerationModelChoices(
-  config: ModelChoiceConfig,
-): FrameGenerationModelChoice[] {
-  return config.ultra_performance
-    ? ["mako-fg", "lsfg-4.0", "lsfg-performance"]
-    : ["mako-fg", "lsfg-4.0", "lsfg-quality", "lsfg-performance"];
-}
-
-/**
- * MAKO FG keeps the saved LSFG fields; an LSFG entry writes its fields
- * atomically. LSFG 4.0 leaves the LSFG 3.1 variant in `performance_mode`.
- */
+/** The other saved model fields, Performance Mode included, stay as they are. */
 export function frameGenerationModelChoiceChanges(
   choice: FrameGenerationModelChoice,
 ): Partial<ConfigurationData> {
   if (choice === "mako-fg") return { [FRAME_GENERATION_MODEL]: "mako-fg" };
-  if (choice === "lsfg-4.0") {
-    return {
-      [FRAME_GENERATION_MODEL]: "lossless-scaling",
-      [LSFG_MODEL]: LSFG_MODEL_4_0,
-    };
-  }
   return {
     [FRAME_GENERATION_MODEL]: "lossless-scaling",
-    [LSFG_MODEL]: LSFG_MODEL_3_1,
-    [PERFORMANCE_MODE]: choice === "lsfg-performance",
+    [LSFG_MODEL]: choice === "lsfg-4.0" ? LSFG_MODEL_4_0 : LSFG_MODEL_3_1,
   };
+}
+
+/** Ultra Performance always runs the lighter LSFG 3.1 variant. */
+export function effectivePerformanceMode(
+  config: Pick<ConfigurationData, "performance_mode" | "ultra_performance">,
+): boolean {
+  return Boolean(config.ultra_performance || config.performance_mode);
 }
 
 /** Compact alias for the live status, where a full LSFG name would wrap. */
 export function frameGenerationModelShortLabel(
-  choice: FrameGenerationModelChoice,
+  choice: FrameGenerationRuntimeModel,
 ): string {
   switch (choice) {
     case "lsfg-quality":
@@ -93,10 +67,8 @@ export function frameGenerationModelLabel(
   choice: FrameGenerationModelChoice,
 ): string {
   switch (choice) {
-    case "lsfg-quality":
-      return t("CONFIG_FG_MODEL_LSFG_QUALITY", "LSFG 3.1 Quality");
-    case "lsfg-performance":
-      return t("CONFIG_FG_MODEL_LSFG_PERFORMANCE", "LSFG 3.1 Performance");
+    case "lsfg-3.1":
+      return "LSFG 3.1";
     case "lsfg-4.0":
       return t("CONFIG_FG_MODEL_LSFG_4_0", "LSFG 4.0");
     default:

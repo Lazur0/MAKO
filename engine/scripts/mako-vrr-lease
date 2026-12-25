@@ -40,6 +40,7 @@ WATCH_OWNER_ENV = "MAKO_VRR_WATCH_PARENT"
 # their images out directly, with or without MAKO. Composition avoids that path.
 COMPOSITE_FORCE_ENV = "MAKO_GAMESCOPE_COMPOSITE_FORCE"
 COMPOSITE_FORCE_PROPERTY = "GAMESCOPE_COMPOSITE_FORCE"
+WRAPPER_SETTINGS_NAME = "profile-wrapper-settings.json"
 STOP = False
 XROOT_CACHE: tuple[str, int, str] | None = None
 XROOT_RETRY_AFTER: tuple[str, int, float] | None = None
@@ -51,17 +52,18 @@ class Publisher(NamedTuple):
     pid: int
     tick: int
     mode: str
+    profile: str = ""
 
 
-def read_status(path: Path) -> dict:
+def read_status(path: Path, limit: int = 65536) -> dict:
     descriptor = os.open(path, os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW | os.O_NONBLOCK)
     try:
         info = os.fstat(descriptor)
         if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
-                or info.st_size > 65536):
+                or info.st_size > limit):
             raise ValueError("invalid status file")
-        payload = os.read(descriptor, 65537)
-        if len(payload) > 65536:
+        payload = os.read(descriptor, limit + 1)
+        if len(payload) > limit:
             raise ValueError("oversized status file")
         value = json.loads(payload)
         if not isinstance(value, dict):
@@ -183,7 +185,7 @@ def publishers(path: Path) -> list[Publisher]:
                 if (requested.get("frame_generation_provisioned") is not True or
                         requested.get("frame_generation_enabled") is not True):
                     mode = "follow-steam"
-                result.append(Publisher(pid, tick, mode))
+                result.append(Publisher(pid, tick, mode, requested["name"]))
             except (OSError, ValueError, KeyError, TypeError, AttributeError):
                 continue
     except OSError:
@@ -244,6 +246,21 @@ def active_mode(path: Path, parent: int, start_tick: int, token: str,
             observed.add((pid, tick))
         modes.add(mode)
     return next(iter(modes)) if len(modes) == 1 else None
+
+
+def composition_choice(config_directory: Path, observed: set[tuple[int, int]],
+                       current: bool) -> bool:
+    """Follow the running profile's saved choice; keep the last one if unknown."""
+    names = {item.profile for item in publishers(config_directory / "runtime-state")
+             if (item.pid, item.tick) in observed}
+    if len(names) != 1:
+        return current
+    try:
+        record = read_status(config_directory / WRAPPER_SETTINGS_NAME, 4 * 1024 * 1024)
+        choice = record["profiles"][next(iter(names))]["zink_gamescope_composition"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return current
+    return choice if type(choice) is bool else current
 
 
 def read_vrr_capability() -> bool | None:
@@ -780,11 +797,12 @@ def main() -> int:
     composite = composite_lock = None
     composite_decisions = DecisionLog("composition")
     owns_composite_lock = False
-    if os.environ.get(COMPOSITE_FORCE_ENV) == "1":
+    composition_wanted = os.environ.get(COMPOSITE_FORCE_ENV) == "1"
+    if os.environ.get(COMPOSITE_FORCE_ENV) in ("0", "1"):
         composite_lock = session_lock("mako-composite")
         if composite_lock is None:
             composite_decisions.record("session-lock-unavailable")
-        else:
+        elif composition_wanted:
             composite = CompositeLease()
     decisions.record("watching")
     capability_check_at = 0.0
@@ -801,6 +819,21 @@ def main() -> int:
             if not parent_alive and not observed and time.monotonic() > startup_deadline:
                 decisions.record("game-ended")
                 break
+            if composite_lock is not None:
+                wanted = composition_choice(path.parent, observed, composition_wanted)
+                if wanted and not composition_wanted:
+                    composite = CompositeLease()  # A profile change re-arms the lease.
+                    composition_wanted = True
+                elif composition_wanted and not wanted:
+                    if not owns_composite_lock or composite.restore():
+                        if owns_composite_lock:
+                            fcntl.flock(composite_lock, fcntl.LOCK_UN)
+                            owns_composite_lock = False
+                        composite = None
+                        composition_wanted = False
+                        composite_decisions.record("disabled-by-profile")
+                    else:
+                        composite_decisions.record("restore-not-verified")
             # Composition belongs to the game process, whatever its VRR state.
             if composite is not None and not composite.yielded:
                 if not owns_composite_lock:

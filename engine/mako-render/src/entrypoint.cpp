@@ -870,6 +870,23 @@ namespace {
         instance_info->funcs.GetPhysicalDeviceFeatures2(physicalDevice, features);
     }
 
+    bool frameGenerationInteropSupported(VkPhysicalDevice physicalDevice) noexcept {
+        try {
+            const auto extensions = lowerDeviceExtensions(physicalDevice);
+            return std::ranges::all_of(std::array{
+                    "VK_KHR_external_memory", "VK_KHR_external_memory_fd",
+                    "VK_KHR_external_semaphore", "VK_KHR_external_semaphore_fd",
+                    "VK_KHR_timeline_semaphore"}, [&](const char* name) {
+                const std::string_view required{name};
+                return std::ranges::any_of(extensions, [&](const auto& extension) {
+                    return required == extension.extensionName;
+                });
+            });
+        } catch (...) {
+            return false;
+        }
+    }
+
     VkResult myvkCreateDevice(
             VkPhysicalDevice physdev,
             const VkDeviceCreateInfo* info,
@@ -927,6 +944,15 @@ namespace {
 
         const bool presentationDevice =
             swapchainPresentationEnabled(*info);
+        // An unused lane must never cost a game its device.
+        if (presentationDevice &&
+                layer_info->root.frameGenerationInteropProvisioned() &&
+                !layer_info->root.frameGenerationSelected() &&
+                !frameGenerationInteropSupported(physdev)) {
+            std::cerr << "MAKO Renderer: Frame Generation interop is unavailable on "
+                         "this device; switching it on needs a restart\n";
+            layer_info->root.withdrawLiveFrameGeneration();
+        }
         const bool frameGenerationInteropEnabled = presentationDevice &&
             layer_info->root.frameGenerationInteropProvisioned();
         const bool scalingEngineProvisioned = presentationDevice &&
@@ -937,11 +963,18 @@ namespace {
                     frameGenerationInteropEnabled, scalingEngineProvisioned,
                     layer_info->root.scalingSurfaceConnectionProvisioned())
             );
-        const auto layerQueueFamily = presentationDevice
+        auto layerQueueFamily = presentationDevice
             ? selectLayerQueueFamily(
                 physdev, *info, scalingEngineProvisioned
             )
             : std::nullopt;
+        const bool scalingRequired = scalingEngineProvisioned &&
+            layer_info->root.scalingSelected();
+        if (presentationDevice && !layerQueueFamily && scalingEngineProvisioned &&
+                !scalingRequired) {
+            layer_info->root.withdrawLiveScaling();
+            layerQueueFamily = selectLayerQueueFamily(physdev, *info, false);
+        }
         bool ownedPresentTiming = false;
 #if defined(VK_EXT_present_timing) && defined(VK_KHR_present_id2)
         if (frameGenerationInteropEnabled && instance_info->surfaceCapabilities2 &&
@@ -1004,7 +1037,8 @@ namespace {
             VkDeviceCreateInfo newInfo = *info;
             std::vector<const char*> precisionExtensions;
             bool enableScalingFp16 = false;
-            if (scalingEngineProvisioned && layer_info->root.fp16RequestedAtStartup() &&
+            // Enabled whenever supported, so FP16 can also be switched on later.
+            if (scalingEngineProvisioned &&
                     instance_info->funcs.GetPhysicalDeviceFeatures2) {
                 uint32_t count{};
                 auto result = instance_info->funcs.EnumerateDeviceExtensionProperties(
@@ -1175,7 +1209,7 @@ namespace {
         };
         try {
             if (!layerQueueFamily) {
-                throw ls::error(scalingEngineProvisioned
+                throw ls::error(scalingRequired
                     ? "the application did not create an ordinary queue family "
                       "with graphics and compute support"
                     : "the application did not create an ordinary graphics queue family");
@@ -1254,7 +1288,7 @@ namespace {
             // VkDevice still exists; only then may rollback destroy the device
             // or native fallback expose it without a stale wrapper.
             discardLayerDevice();
-            if (scalingEngineProvisioned) {
+            if (scalingRequired) {
                 rollbackCreatedDevice();
                 std::cerr << "MAKO Renderer: device initialization failed for "
                              "a provisioned Scaling Engine profile; refusing "
@@ -2721,7 +2755,8 @@ namespace {
 #if defined(VK_EXT_present_timing) && defined(VK_KHR_present_id2)
                         // The bridge already owns protocol timing. Native and
                         // full-WSI surfaces negotiate their own Vulkan contract.
-                        if (rendererOwnsSurfaceTiming(
+                        if (layer_info->root.frameGenerationSelected() &&
+                                rendererOwnsSurfaceTiming(
                                     instance_info->presentTimingDevices.contains(device),
                                     frameCallbackPacedSource) &&
                                 !(instance_info->scalingSurfaces &&

@@ -51,6 +51,144 @@ namespace {
 
 int main() {
     {
+        // Switches a prepared process can change without a restart.
+        const LiveProcessChoices live{.frameGenerationProvisioning = true,
+            .scaling = true, .swapchainContract = true};
+        const auto plan = [&](const ls::GameConf& from, const ls::GameConf& to,
+                const size_t capacity, const bool resources, const LiveProcessChoices& choices) {
+            return planProfileUpdate(from, to, capacity, resources, false, resources,
+                true, false, false, std::nullopt, false, false, false, resources, choices);
+        };
+        auto on = adaptiveProfile();
+        on.frame_generation_provisioned = true;
+        on.frame_generation_enabled = true;
+        on.scaling_enabled = false;
+        auto off = on;
+        off.frame_generation_provisioned = false;
+
+        const auto paused = pauseInsteadOfUnprovisioning(off, on, true);
+        expect(paused.frame_generation_provisioned && !paused.frame_generation_enabled &&
+                !pauseInsteadOfUnprovisioning(off, on, false).frame_generation_provisioned &&
+                !pauseInsteadOfUnprovisioning(off, off, true).frame_generation_provisioned,
+            "Switching Frame Generation off must act like 0x only when it is live");
+        const auto offPlan = plan(on, paused, 8, true, live);
+        expect(offPlan.decision.action == ProfileUpdateAction::ApplyLive &&
+                offPlan.decision.frameGenerationChanged &&
+                !offPlan.appliedProfile.frame_generation_enabled &&
+                !offPlan.decision.swapchainRecreationDeferred &&
+                !offPlan.decision.processRestartDeferred,
+            "Switching Frame Generation off must apply at once");
+        const auto backPlan = plan(offPlan.appliedProfile, on, 8, true, live);
+        expect(backPlan.decision.action == ProfileUpdateAction::ApplyLive &&
+                backPlan.appliedProfile.frame_generation_enabled &&
+                !backPlan.decision.swapchainRecreationDeferred,
+            "Switching Frame Generation back on must reuse the kept resources");
+
+        auto unprovisioned = off;
+        unprovisioned.frame_generation_enabled = false;
+        const auto onPlan = plan(unprovisioned, on, 0, false, live);
+        expect(onPlan.decision.swapchainContractChanged &&
+                onPlan.decision.swapchainRecreationDeferred &&
+                !onPlan.decision.processRestartDeferred &&
+                !onPlan.appliedProfile.frame_generation_provisioned &&
+                !onPlan.appliedProfile.frame_generation_enabled &&
+                guardedLiveProfileResourceRecreationAvailable(
+                    onPlan.decision, false, true, true, true, true) &&
+                !guardedLiveProfileResourceRecreationAvailable(
+                    onPlan.decision, false, false, true, true, true),
+            "Starting Frame Generation must request one protected recreation");
+        expect(plan(unprovisioned, on, 0, false, {}).decision.processRestartDeferred,
+            "An unprepared process must still wait for a restart");
+        LiveProfileResourceRecreation request;
+        const auto now = LiveProfileResourceRecreation::Clock::now();
+        request.update(unprovisioned, on, 7, now);
+        expect(request.armed() && request.signalAfterSuccessfulPresent(now) == 7 &&
+                !request.signalAfterSuccessfulPresent(now),
+            "The recreation must be signalled once and without a delay");
+
+        // Saved frame-generation choices cost nothing while it is off.
+        auto dormant = off;
+        dormant.flow_scale = 0.4F;
+        dormant.gpu = "other";
+        dormant.performance_mode = !dormant.performance_mode;
+        dormant.multiplier = 5;
+        dormant.mailbox_presentation_compatibility = true;
+        const auto dormantPlan = plan(unprovisioned, dormant, 0, false, live);
+        expect(!dormantPlan.decision.processRestartDeferred &&
+                !dormantPlan.decision.swapchainRecreationDeferred &&
+                dormantPlan.appliedProfile.gpu == dormant.gpu &&
+                dormantPlan.appliedProfile.mailbox_presentation_compatibility &&
+                !dormantPlan.appliedProfile.frame_generation_enabled,
+            "Choices of a switched-off feature must not wait for anything");
+
+        for (const bool enable : {true, false}) {
+            auto from = on;
+            from.scaling_enabled = !enable;
+            auto to = on;
+            to.scaling_enabled = enable;
+            to.base_fps_cap = 45;
+            to.adaptive_auto_base_fps_cap = false;
+            const auto scaling = plan(from, to, 8, true, live);
+            expect(scaling.decision.spatialScalingChanged &&
+                    scaling.decision.swapchainRecreationDeferred &&
+                    !scaling.decision.processRestartDeferred &&
+                    scaling.appliedProfile.scaling_enabled == !enable &&
+                    scaling.appliedProfile.base_fps_cap == 45 &&
+                    guardedLiveProfileResourceRecreationAvailable(
+                        scaling.decision, true, true, true, true, true),
+                "Scaling must switch through one recreation while other edits apply");
+            expect(plan(from, to, 8, true, {}).decision.processRestartDeferred,
+                "Scaling must wait for a restart in an unprepared process");
+        }
+
+        auto images = on;
+        images.swapchain_image_count_compatibility = true;
+        auto mailbox = on;
+        mailbox.mailbox_presentation_compatibility = true;
+        for (const auto& contract : {images, mailbox}) {
+            const auto contractPlan = plan(on, contract, 8, true, live);
+            expect(contractPlan.decision.swapchainContractChanged &&
+                    contractPlan.decision.swapchainRecreationDeferred &&
+                    !contractPlan.decision.processRestartDeferred &&
+                    !contractPlan.appliedProfile.swapchain_image_count_compatibility &&
+                    !contractPlan.appliedProfile.mailbox_presentation_compatibility &&
+                    !plan(contract, contract, 8, true, live).decision.swapchainContractChanged,
+                "Swapchain compatibility must keep its running value until recreation");
+        }
+
+        auto scaledFrom = on;
+        scaledFrom.scaling_enabled = true;
+        auto both = scaledFrom;
+        both.scaling_sharpness = scaledFrom.scaling_sharpness == 0.5F ? 0.6F : 0.5F;
+        both.mailbox_presentation_compatibility = true;
+        const auto bothPlan = planProfileUpdate(scaledFrom, both, 8, true, true, true, true,
+            false, false, std::nullopt, false, false, false, true, live);
+        expect(bothPlan.decision.spatialScalingLiveRebuild &&
+                bothPlan.decision.swapchainContractChanged &&
+                bothPlan.decision.swapchainRecreationDeferred,
+            "A live scaler rebuild must not hide a pending swapchain change");
+
+        auto gpu = on;
+        gpu.gpu = "other";
+        const auto gpuPlan = plan(on, gpu, 8, true, live);
+        expect(gpuPlan.decision.frameGenerationPrivateRebuild &&
+                gpuPlan.appliedProfile.gpu == on.gpu &&
+                !gpuPlan.decision.processRestartDeferred,
+            "A GPU change must replace the private context");
+        auto inputs = live;
+        inputs.backendInputsChanged = true;
+        expect(plan(on, on, 8, true, inputs).decision.frameGenerationPrivateRebuild &&
+                !plan(on, on, 8, true, live).decision.frameGenerationPrivateRebuild,
+            "A DLL or FP16 change must replace the private context");
+        auto scaled = on;
+        scaled.scaling_enabled = true;
+        inputs = live;
+        inputs.spatialInputsChanged = true;
+        expect(planProfileUpdate(scaled, scaled, 8, true, true, true, true, false, false,
+                    std::nullopt, false, false, false, true, inputs).decision.spatialScalingLiveRebuild,
+            "A precision change must replace the private scaler");
+    }
+    {
         // Partitioned's Real FPS and the Real FPS Limit both cap real frames: the lower one applies, outside Adaptive.
         ls::GameConf partitioned;
         partitioned.frame_generation_provisioned = true;
@@ -317,6 +455,75 @@ int main() {
             expect(profileForExistingBackend(requested, current).frame_generation_model == model &&
                 backendProfileChangePending(current, requested),
                 "Natural swapchain recreation preserves selected model and pending state");
+        }
+        // With another backend available, a model change replaces the private
+        // context: the running model stays applied until that commit.
+        for (const auto model : {ls::FrameGenerationModel::LosslessScaling, ls::FrameGenerationModel::MakoFg}) {
+            auto current = adaptiveProfile();
+            current.frame_generation_model = model;
+            auto requested = current;
+            requested.frame_generation_model = model == ls::FrameGenerationModel::MakoFg
+                ? ls::FrameGenerationModel::LosslessScaling : ls::FrameGenerationModel::MakoFg;
+            requested.lsfg_model = ls::LsfgModel::Lsfg40;
+            requested.base_fps_cap = 30;
+            const auto projection = projectProcessStaticProfileForLiveUpdate(current, requested, true, false,
+                SwapchainImagePolicy::Automatic, false, true, true);
+            expect(!projection.restartRequired() &&
+                    ls::sameFrameGenerationModelChoice(projection.runtimeProfile, requested),
+                "A live model change must reach the running contexts");
+            const auto live = planProfileUpdate(current, requested, 3, true, false, true, true, false, false,
+                std::nullopt, false, false, false, true);
+            expect(live.decision.frameGenerationPrivateRebuild && !live.decision.processRestartDeferred &&
+                    !live.decision.swapchainRecreationDeferred &&
+                    ls::sameFrameGenerationModelChoice(live.appliedProfile, current) &&
+                    live.appliedProfile.base_fps_cap == 30,
+                "A live model change prepares privately and keeps the running model applied");
+            auto committed = live.appliedProfile;
+            applyFrameGenerationResourceProfile(committed, requested, requested, std::nullopt);
+            expect(ls::sameFrameGenerationModelChoice(committed, requested),
+                "Committed resources must apply their model");
+            const auto noRoom = planProfileUpdate(current, requested, 3, true, false, false, true, false, false,
+                std::nullopt, false, false, false, true);
+            expect(noRoom.decision.swapchainRecreationDeferred && !noRoom.decision.processRestartDeferred,
+                "Without private replacement the model waits for the next swapchain");
+            const auto noBackend = planProfileUpdate(current, requested, 0, false, false, false, true, false, false,
+                std::nullopt, false, false, false, true);
+            expect(noBackend.decision.processRestartDeferred,
+                "A model change without a running backend still waits for a restart");
+        }
+        {
+            auto current = adaptiveProfile();
+            current.flow_scale = 0.9F;
+            auto ultra = current;
+            ultra.ultra_performance = true;
+            ultra.flow_scale = 0.7F;
+            ultra.performance_mode = true;
+            const auto plan = [](const ls::GameConf& from, const ls::GameConf& to) {
+                return planProfileUpdate(from, to, 3, true, from.scaling_enabled, true, true, false, false,
+                    std::nullopt, false, false, false, true);
+            };
+            const auto on = plan(current, ultra);
+            expect(on.decision.frameGenerationPrivateRebuild && !on.decision.processRestartDeferred &&
+                    !on.appliedProfile.ultra_performance && on.appliedProfile.flow_scale == 0.9F &&
+                    on.appliedProfile.performance_mode == current.performance_mode,
+                "Ultra Performance must not partially change the running context");
+            auto committed = on.appliedProfile;
+            applyFrameGenerationResourceProfile(committed, ultra, ultra, std::nullopt);
+            expect(committed.ultra_performance && ls::effectiveFlowScale(committed) == 0.7F,
+                "Committed resources must apply Ultra Performance");
+            const auto off = plan(committed, current);
+            expect(off.decision.frameGenerationPrivateRebuild && off.appliedProfile.ultra_performance,
+                "Ultra Performance must also turn off live");
+            // Selecting another scaler is a second transition: keep the restart.
+            current.scaling_enabled = ultra.scaling_enabled = true;
+            current.scaling_method = ultra.scaling_method = ls::ScalingMethod::Ls1;
+            expect(plan(current, ultra).decision.processRestartDeferred &&
+                    projectProcessStaticProfileForLiveUpdate(current, ultra, true, true,
+                        SwapchainImagePolicy::Automatic, false, true, true).ultraPerformancePending,
+                "Ultra Performance that changes the scaler must wait for a restart");
+            current.scaling_method = ultra.scaling_method = ls::ScalingMethod::Mako;
+            expect(!plan(current, ultra).decision.processRestartDeferred,
+                "Ultra Performance with MAKO Scaler already running must stay live");
         }
         // The Lossless Scaling model is restart-bound with the backend, but
         // only matters while the Lossless Scaling backend is selected.
@@ -861,7 +1068,7 @@ int main() {
         expect(!baseCapPacesOutputs(cappedFixedPacing, invalid, true, 120),
             "invalid Fixed source rates must not acquire output pacing");
     }
-    for (const int multiplier : {0, 1, 6}) {
+    for (const int multiplier : {0, 1, 7}) {
         cappedFixedPacing.multiplier = multiplier;
         expect(!baseCapPacesOutputs(cappedFixedPacing, 30., true, 240),
             "unsupported Fixed batches must not acquire output pacing");
@@ -1881,8 +2088,13 @@ int main() {
             fixedFiveXRecoveryPolicy->maximumMultiplier == 5,
         "Fixed recovery must support the 5x generated-frame capacity");
     next.multiplier = 6;
+    const auto fixedSixXRecoveryPolicy = generationSchedulerPolicy(next, 60);
+    expect(fixedSixXRecoveryPolicy &&
+            fixedSixXRecoveryPolicy->maximumMultiplier == 6,
+        "Fixed recovery must support the 6x generated-frame capacity");
+    next.multiplier = 7;
     expect(!generationSchedulerPolicy(next, 60),
-        "Fixed recovery must fail closed beyond the supported 5x capacity");
+        "Fixed recovery must fail closed beyond the supported 6x capacity");
 
     auto fixedWithoutRecovery = current;
     fixedWithoutRecovery.adaptive = false;

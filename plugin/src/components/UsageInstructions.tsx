@@ -117,7 +117,6 @@ export function UsageInstructions({
       {canEditGames && (
         <PanelSectionRow>
           <div
-            className="Mako_BrandButton Mako_BrandButton--compact"
             style={{ marginTop: "16px" }}
           >
             <ButtonItem

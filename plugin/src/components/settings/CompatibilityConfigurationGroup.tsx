@@ -1,4 +1,5 @@
-import { Dropdown, Field, PanelSectionRow, ToggleField } from "@decky/ui";
+import { Field, PanelSectionRow, ToggleField } from "@decky/ui";
+import { MakoDropdown } from "../MakoDropdown";
 import {
   DISABLE_HDR_EXPOSURE,
   HDR_QUALITY,
@@ -15,7 +16,13 @@ import {
 } from "../../config/configSchema";
 import { dynamicCadenceRecoveryChanges } from "../../config/fractionalAdaptivePreset";
 import t from "../../i18n/i18n";
-import { MakoExperimentalSettingLabel, MakoInlineTip, MakoRestartLabel, MakoRevealed, MakoSettingRelationship } from "../MakoUi";
+import {
+  MakoExperimentalSettingLabel,
+  MakoInlineTip,
+  MakoRestartLabel,
+  MakoRevealed,
+  MakoSettingRelationship,
+} from "../MakoUi";
 import type { ConfigurationUpdateGroupProps } from "./types";
 import { CollapseControl } from "./CollapseControl";
 
@@ -67,7 +74,9 @@ export function CompatibilityConfigurationGroup({
                 "For Steam Deck OLED and external HDR displays in Gaming Mode. HDR must also be enabled in the game. Off by default.",
               )}
               checked={hdrEnabled}
-              onChange={(enabled) => onConfigChange(DISABLE_HDR_EXPOSURE, !enabled)}
+              onChange={(enabled) =>
+                onConfigChange(DISABLE_HDR_EXPOSURE, !enabled)
+              }
             />
           </PanelSectionRow>
 
@@ -83,14 +92,25 @@ export function CompatibilityConfigurationGroup({
                   childrenLayout="below"
                   childrenContainerWidth="max"
                 >
-                  <Dropdown
+                  <MakoDropdown
                     selectedOption={config.hdr_quality}
                     rgOptions={[
-                      { data: "quality", label: t("HDR_QUALITY_QUALITY", "Quality") },
-                      { data: "balanced", label: t("HDR_QUALITY_BALANCED", "Balanced") },
-                      { data: "performance", label: t("HDR_QUALITY_PERFORMANCE", "Performance") },
+                      {
+                        data: "quality",
+                        label: t("HDR_QUALITY_QUALITY", "Quality"),
+                      },
+                      {
+                        data: "balanced",
+                        label: t("HDR_QUALITY_BALANCED", "Balanced"),
+                      },
+                      {
+                        data: "performance",
+                        label: t("HDR_QUALITY_PERFORMANCE", "Performance"),
+                      },
                     ]}
-                    onChange={(option) => onConfigChange(HDR_QUALITY, option.data)}
+                    onChange={(option) =>
+                      onConfigChange(HDR_QUALITY, option.data)
+                    }
                   />
                 </Field>
               </PanelSectionRow>
@@ -142,7 +162,7 @@ export function CompatibilityConfigurationGroup({
                   childrenLayout="below"
                   childrenContainerWidth="max"
                 >
-                  <Dropdown
+                  <MakoDropdown
                     rgOptions={cadenceProbeIntervalOptions}
                     selectedOption={cadenceProbeInterval}
                     onChange={(option) =>
@@ -192,14 +212,10 @@ export function CompatibilityConfigurationGroup({
 
           <PanelSectionRow>
             <ToggleField
-              label={
-                <MakoRestartLabel
-                  label={t(
-                    "CONFIG_SWAPCHAIN_IMAGE_COUNT_COMPATIBILITY",
-                    "Game Swapchain Images (Restart)",
-                  )}
-                />
-              }
+              label={t(
+                "CONFIG_SWAPCHAIN_IMAGE_COUNT_COMPATIBILITY",
+                "Game Swapchain Images",
+              )}
               description={
                 <>
                   <div>
@@ -220,7 +236,9 @@ export function CompatibilityConfigurationGroup({
               onChange={(value) =>
                 onConfigChange(SWAPCHAIN_IMAGE_COUNT_COMPATIBILITY, value)
               }
-              bottomSeparator={config.swapchain_image_count_compatibility ? "none" : undefined}
+              bottomSeparator={
+                config.swapchain_image_count_compatibility ? "none" : undefined
+              }
             />
           </PanelSectionRow>
 
@@ -228,20 +246,18 @@ export function CompatibilityConfigurationGroup({
             <MakoRevealed>
               <PanelSectionRow>
                 <ToggleField
-                  label={
-                    <MakoRestartLabel
-                      label={t(
-                        "CONFIG_EXTRA_SWAPCHAIN_IMAGE",
-                        "Extra Swapchain Image (Restart)",
-                      )}
-                    />
-                  }
+                  label={t(
+                    "CONFIG_EXTRA_SWAPCHAIN_IMAGE",
+                    "Extra Swapchain Image",
+                  )}
                   description={t(
                     "CONFIG_EXTRA_SWAPCHAIN_IMAGE_DESC",
                     "Requests one more image to reduce skips in Fixed mode. Use 2× with Scaling off, or 2×–5× with a Real FPS Limit and Scaling off or set to Native Resolution. Keep Mailbox Presentation off. Disable this option if the game fails to start.",
                   )}
                   checked={config.extra_swapchain_image}
-                  onChange={(value) => onConfigChange(EXTRA_SWAPCHAIN_IMAGE, value)}
+                  onChange={(value) =>
+                    onConfigChange(EXTRA_SWAPCHAIN_IMAGE, value)
+                  }
                 />
               </PanelSectionRow>
             </MakoRevealed>
@@ -249,14 +265,10 @@ export function CompatibilityConfigurationGroup({
 
           <PanelSectionRow>
             <ToggleField
-              label={
-                <MakoRestartLabel
-                  label={t(
-                    "CONFIG_MAILBOX_PRESENTATION_COMPATIBILITY",
-                    "Mailbox Presentation (Restart)",
-                  )}
-                />
-              }
+              label={t(
+                "CONFIG_MAILBOX_PRESENTATION_COMPATIBILITY",
+                "Mailbox Presentation",
+              )}
               description={
                 <>
                   <div>
@@ -325,14 +337,10 @@ export function CompatibilityConfigurationGroup({
             <MakoRevealed>
               <PanelSectionRow>
                 <ToggleField
-                  label={
-                    <MakoRestartLabel
-                      label={t(
-                        "CONFIG_ZINK_GAMESCOPE_COMPOSITION",
-                        "Gamescope Composition (Restart)",
-                      )}
-                    />
-                  }
+                  label={t(
+                    "CONFIG_ZINK_GAMESCOPE_COMPOSITION",
+                    "Gamescope Composition",
+                  )}
                   description={t(
                     "CONFIG_ZINK_GAMESCOPE_COMPOSITION_DESC",
                     "On avoids the tearing or black bands some displays show when Gamescope scans Zink games out directly. Off allows direct scanout, which uses less GPU. Test per game.",

@@ -9,7 +9,7 @@ import { ScalingControl } from "./ScalingControl";
 import { PerformanceConfigurationGroup } from "./settings/PerformanceConfigurationGroup";
 import { ShadersConfigurationGroup } from "./settings/ShadersConfigurationGroup";
 import { ConfigurationSection } from "./ConfigurationSection";
-import { MakoInlineTip, MakoSectionHeader } from "./MakoUi";
+import { MakoInlineTip } from "./MakoUi";
 import { DEFAULT_PROFILE_NAME } from "../config/configSchema";
 import type { ModelWarnings } from "../hooks/useModelWarnings";
 import { usePartitionedOutputLimit, usePartitionedRefresh } from "../hooks/usePartitionedRefresh";
@@ -21,6 +21,8 @@ interface FeatureSettingsProps extends ConfigurationEditorProps {
   modelWarnings?: ModelWarnings;
   runtimeState: RuntimeScalingUiState;
   profileName: string;
+  /** Identifies the shown editor; defaults to the profile. */
+  editorKey?: string | number;
   vkBasaltConfigPath: string;
   customShaderEffects?: CustomShaderEffect[];
   onAddShader?: (path: string) => Promise<void>;
@@ -34,6 +36,7 @@ export function FeatureSettings({
   modelWarnings,
   runtimeState,
   profileName,
+  editorKey = profileName,
   vkBasaltConfigPath,
   customShaderEffects,
   onAddShader,
@@ -87,9 +90,6 @@ export function FeatureSettings({
 
   return (
     <>
-      <MakoSectionHeader>
-        {t("CONTENT_IMAGE_PROCESSING", "Image Processing")}
-      </MakoSectionHeader>
       <PanelSectionRow>
         <div data-mako-image-processing-tip="true" style={{ marginTop: "3px" }}>
           <MakoInlineTip tone="info">
@@ -140,7 +140,7 @@ export function FeatureSettings({
 
         {activeModality === "shaders" && (
           <ShadersConfigurationGroup
-            key={profileName}
+            key={editorKey}
             config={config}
             isDefaultProfile={profileName === DEFAULT_PROFILE_NAME}
             profileName={profileName}
@@ -169,6 +169,14 @@ export function FeatureSettings({
             collapsible={false}
             config={config}
             displayRefreshHz={displayRefreshHz}
+            onConfigChange={onConfigChange}
+            onConfigUpdate={onConfigUpdate}
+          />
+        )}
+        {activeModality === "compatibility" && (
+          <ConfigurationSection
+            groups={["external-tools", "manual-overrides"]}
+            config={config}
             onConfigChange={onConfigChange}
             onConfigUpdate={onConfigUpdate}
           />

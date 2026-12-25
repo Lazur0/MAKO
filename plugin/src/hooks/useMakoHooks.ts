@@ -24,10 +24,7 @@ import {
   runtimeScalingUiState,
   type RuntimeScalingUiState,
 } from "../utils/runtimeScalingUtils";
-import {
-  showErrorToast,
-  ToastMessages,
-} from "../utils/toastUtils";
+import { showErrorToast, ToastMessages } from "../utils/toastUtils";
 import t from "../i18n/i18n";
 import {
   panelGeneration,
@@ -256,14 +253,18 @@ export function useMakoConfig(restored?: ConfigSnapshot | null) {
       profileName?: string,
       mode?: string,
       beforeLoad?: () => Promise<void>,
+      // The shown settings already match, so refresh without hiding them.
+      keepShown = false,
     ) => {
       const requestId = ++loadRequestId.current;
       const restoredView = restoredViewRef.current;
-      const inPlace = Boolean(
-        restoredView &&
-        profileName === restoredView.profile &&
-        (!mode || mode === restoredView.powerMode),
-      );
+      const inPlace =
+        keepShown ||
+        Boolean(
+          restoredView &&
+          profileName === restoredView.profile &&
+          (!mode || mode === restoredView.powerMode),
+        );
       if (!inPlace) restoredViewRef.current = null;
       configLoadingRef.current = true;
       setIsConfigLoading(true);

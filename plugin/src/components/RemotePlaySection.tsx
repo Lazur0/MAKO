@@ -169,9 +169,9 @@ export function RemotePlaySection({
     state === "attention" || state === "unavailable"
       ? "#f4a259"
       : state === "active"
-        ? "#5fe3b1"
+        ? "#59bf40"
         : state === "disabled"
-          ? "#738891"
+          ? "#8b929a"
           : makoAccentColor;
 
   return (
@@ -190,7 +190,6 @@ export function RemotePlaySection({
             }}
           >
             <div
-              className={`Mako_BrandButton${removes ? " Mako_BrandButton--danger" : ""}`}
               style={{ width: "100%" }}
             >
               <ButtonItem
@@ -200,7 +199,7 @@ export function RemotePlaySection({
                   <MakoInfo
                     className="Mako_OptionDescription"
                     style={{
-                      color: "#aebfc5",
+                      color: "#8b929a",
                       fontSize: "10px",
                       fontWeight: 400,
                       lineHeight: 1.4,
@@ -232,7 +231,6 @@ export function RemotePlaySection({
             {shownStatus?.steam_updated && (
               // Removal stays available if reapplying cannot succeed.
               <div
-                className="Mako_BrandButton Mako_BrandButton--danger"
                 style={{ width: "100%" }}
               >
                 <ButtonItem
@@ -273,7 +271,7 @@ export function RemotePlaySection({
                 <div style={{ minWidth: 0 }}>
                   <div
                     style={{
-                      color: "#839da5",
+                      color: "#8b929a",
                       fontSize: "9px",
                       fontWeight: 500,
                       lineHeight: 1.3,
@@ -284,7 +282,7 @@ export function RemotePlaySection({
                   </div>
                   <div
                     style={{
-                      color: "#d7e7eb",
+                      color: "#ffffff",
                       fontSize: "10px",
                       fontWeight: 500,
                       lineHeight: 1.4,

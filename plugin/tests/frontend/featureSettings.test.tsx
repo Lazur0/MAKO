@@ -119,14 +119,18 @@ vi.mock("../../src/components/MakoUi", () => ({
       </div>
     );
   },
-  makoDialogButtonStyle: () => ({}),
 }));
 vi.mock("../../src/components/FpsMultiplierControl", () => ({
-  FpsMultiplierControl: ({ displayRefreshHz, partitionedOutputLimitFps }: {
+  FpsMultiplierControl: ({
+    displayRefreshHz,
+    partitionedOutputLimitFps,
+  }: {
     displayRefreshHz: number | null;
     partitionedOutputLimitFps: number | null;
   }) => (
-    <div data-hz={displayRefreshHz} data-limit={partitionedOutputLimitFps}>Frame Generation controls</div>
+    <div data-hz={displayRefreshHz} data-limit={partitionedOutputLimitFps}>
+      Frame Generation controls
+    </div>
   ),
 }));
 vi.mock("../../src/components/ScalingControl", () => ({
@@ -139,9 +143,17 @@ vi.mock("../../src/components/settings/ShadersConfigurationGroup", () => ({
   ShadersConfigurationGroup: () => <div>Shader controls</div>,
 }));
 vi.mock("../../src/components/ConfigurationSection", () => ({
-  ConfigurationSection: ({ groups, displayRefreshHz }: { groups: string[]; displayRefreshHz: number | null }) => (
+  ConfigurationSection: ({
+    groups,
+    displayRefreshHz,
+  }: {
+    groups: string[];
+    displayRefreshHz: number | null;
+  }) => (
     <div>
-      {groups.includes("advanced") && <div data-hz={displayRefreshHz}>FG advanced controls</div>}
+      {groups.includes("advanced") && (
+        <div data-hz={displayRefreshHz}>FG advanced controls</div>
+      )}
       {groups.includes("compatibility") && <div>Compatibility controls</div>}
     </div>
   ),
@@ -172,11 +184,16 @@ afterEach(() => {
 
 test("Partitioned and Real FPS Limit share Steam's active mode until the Renderer takes over", async () => {
   const getState = vi.fn().mockResolvedValue({
-    displays: [{
-      is_primary: true,
-      current_mode_id: 0,
-      modes: [{ id: 1, refresh_hz: 120 }, { id: 0, refresh_hz: 90 }],
-    }],
+    displays: [
+      {
+        is_primary: true,
+        current_mode_id: 0,
+        modes: [
+          { id: 1, refresh_hz: 120 },
+          { id: 0, refresh_hz: 90 },
+        ],
+      },
+    ],
   });
   vi.stubGlobal("SystemDisplayManagerStore", { GetState: getState });
   const onConfigUpdate = vi.fn();
@@ -204,26 +221,38 @@ test("Partitioned and Real FPS Limit share Steam's active mode until the Rendere
 });
 
 test("the frame editor receives Steam's limit even with a known Renderer refresh", async () => {
-  vi.stubGlobal("settingsStore", { clientSettings: {
-    gamescope_enable_app_target_framerate: true,
-    gamescope_disable_framelimit: false,
-    gamescope_app_target_framerate: 90,
-  } });
+  vi.stubGlobal("settingsStore", {
+    clientSettings: {
+      gamescope_enable_app_target_framerate: true,
+      gamescope_disable_framelimit: false,
+      gamescope_app_target_framerate: 90,
+    },
+  });
   const unregister = vi.fn();
-  vi.stubGlobal("SteamClient", { Settings: { RegisterForSettingsArrayChanges: () => ({ unregister }) } });
+  vi.stubGlobal("SteamClient", {
+    Settings: { RegisterForSettingsArrayChanges: () => ({ unregister }) },
+  });
   findModuleExport.mockReturnValueOnce({
     GetState: async () => ({
       BSuccess: () => true,
-      Body: () => ({ toObject: () => ({ state: {
-        is_service_available: true, is_app_refresh_rate_supported: true,
-      } }) }),
+      Body: () => ({
+        toObject: () => ({
+          state: {
+            is_service_available: true,
+            is_app_refresh_rate_supported: true,
+          },
+        }),
+      }),
     }),
   });
   const onConfigUpdate = vi.fn();
   render(
     <FeatureSettings
       config={{ ...getDefaults(), adaptive: false, partitioned_real_fps: 60 }}
-      runtimeState={{ ...EMPTY_RUNTIME_SCALING_UI_STATE, displayRefreshHz: 120 }}
+      runtimeState={{
+        ...EMPTY_RUNTIME_SCALING_UI_STATE,
+        displayRefreshHz: 120,
+      }}
       profileName="game"
       vkBasaltConfigPath=""
       onConfigChange={vi.fn()}
@@ -332,7 +361,10 @@ test("controller navigation moves virtual focus when browser focus cannot move",
   navigation.virtualFocus = true;
   const select = vi.fn();
   render(
-    <ModalityTabs activeModality="frame-generation" onModalityChange={select} />,
+    <ModalityTabs
+      activeModality="frame-generation"
+      onModalityChange={select}
+    />,
   );
   const tabs = screen.getAllByRole("tab");
   navigation.focused = tabs[0];
@@ -376,7 +408,10 @@ test.each(["missing", "rejected"] as const)(
     navigation.canTakeFocus = availability !== "rejected";
     const select = vi.fn();
     render(
-      <ModalityTabs activeModality="frame-generation" onModalityChange={select} />,
+      <ModalityTabs
+        activeModality="frame-generation"
+        onModalityChange={select}
+      />,
     );
     const tab = screen.getByRole("tab", { name: "Frame-gen" });
     navigation.focused = tab;
@@ -400,7 +435,10 @@ test.each(["missing", "rejected"] as const)(
 test("keyboard navigation works without a Steam tree", () => {
   navigation.handlesAvailable = false;
   render(
-    <ModalityTabs activeModality="frame-generation" onModalityChange={vi.fn()} />,
+    <ModalityTabs
+      activeModality="frame-generation"
+      onModalityChange={vi.fn()}
+    />,
   );
   const first = screen.getByRole("tab", { name: "Frame-gen" });
   act(() => first.focus());
@@ -466,10 +504,8 @@ describe("primary feature organization", () => {
       />,
     );
 
-    const sectionHeading = screen.getByRole("heading", {
-      name: "Image Processing",
-    });
-    expect(screen.getAllByRole("heading")).toHaveLength(1);
+    // The panel's own tab names the page, so no section heading repeats it.
+    expect(screen.queryAllByRole("heading")).toHaveLength(0);
     const sharedPerformanceInfo = screen.getByText(
       "Combining Frame Generation, Scaling, and Shaders may cost performance. Disable unused features; changing display mode can change input resolution and GPU cost.",
     );
@@ -500,10 +536,6 @@ describe("primary feature organization", () => {
       "Tweaks",
     ]);
     const tablist = screen.getByRole("tablist", { name: "Image Processing" });
-    expect(
-      sectionHeading.compareDocumentPosition(tablist) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).not.toBe(0);
     expect(tablist.style.gridTemplateColumns).toBe("repeat(3, minmax(0, 1fr))");
     expect(tablist.getAttribute("data-focus-flow")).toBe("grid");
     expect(
@@ -530,26 +562,20 @@ describe("primary feature organization", () => {
         .getAttribute("aria-selected"),
     ).toBe("true");
     expect(screen.getByRole("tab", { name: "Frame-gen" }).style.height).toBe(
-      "46px",
+      "32px",
     );
     expect(screen.getByRole("tab", { name: "Frame-gen" }).style.boxSizing).toBe(
       "border-box",
     );
-    expect(
-      container.querySelector('[data-mako-modality-ribbon="frame-generation"]')
-        ?.textContent,
-    ).toBe("Frame-gen");
-    expect(
-      (
-        container.querySelector(
-          '[data-mako-modality-selector="true"]',
-        ) as HTMLElement
-      ).style.margin,
-    ).toBe("14px 0px 12px");
-    const frameGenerationIcon = screen
-      .getByRole("tab", { name: "Frame-gen" })
-      .querySelector("svg") as SVGElement;
-    expect(frameGenerationIcon.style.transform).toBe("translateY(0) scale(1)");
+    // Each section shows its name, not only an icon.
+    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
+      "Frame-gen",
+      "Scaling",
+      "Shaders",
+      "Perf",
+      "Advanced",
+      "Tweaks",
+    ]);
     expect(screen.getByText("Frame Generation controls")).toBeTruthy();
     expect(screen.queryByText("FG performance controls")).toBeNull();
     expect(screen.queryByText("FG advanced controls")).toBeNull();
@@ -557,21 +583,11 @@ describe("primary feature organization", () => {
     expect(screen.queryByText("Shader controls")).toBeNull();
 
     const spatialTab = screen.getByRole("tab", { name: "Scaling" });
-    const spatialRibbon = container.querySelector(
-      '[data-mako-modality-ribbon="spatial"]',
-    ) as HTMLElement;
-    expect(spatialRibbon.style.opacity).toBe("0");
-    fireEvent.mouseEnter(spatialTab);
-    expect(spatialRibbon.style.opacity).toBe("1");
-    expect(
-      (spatialTab.querySelector("svg") as SVGElement).style.transform,
-    ).toBe("translateY(-5px) scale(0.94)");
-    fireEvent.mouseLeave(spatialTab);
-    expect(spatialRibbon.style.opacity).toBe("0");
+    expect(spatialTab.style.color).toBe("rgb(184, 188, 191)");
     fireEvent.focus(spatialTab);
-    expect(spatialRibbon.style.opacity).toBe("1");
+    expect(spatialTab.style.background).toBe("rgb(255, 255, 255)");
     fireEvent.blur(spatialTab);
-    expect(spatialRibbon.style.opacity).toBe("0");
+    expect(spatialTab.style.color).toBe("rgb(184, 188, 191)");
 
     fireEvent.click(spatialTab);
     expect(screen.queryByText("Frame Generation controls")).toBeNull();
@@ -611,7 +627,7 @@ describe("primary feature organization", () => {
     expect(screen.getByText("FG performance controls")).toBeTruthy();
     expect(screen.queryByText("Compatibility controls")).toBeNull();
     expect(screen.getAllByRole("tab", { selected: true })).toHaveLength(1);
-    expect(screen.getAllByRole("heading")).toEqual([sectionHeading]);
+    expect(screen.queryAllByRole("heading")).toHaveLength(0);
   });
 });
 

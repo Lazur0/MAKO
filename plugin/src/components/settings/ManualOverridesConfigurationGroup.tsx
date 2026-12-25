@@ -1,7 +1,7 @@
 import { PanelSectionRow, TextField } from "@decky/ui";
 import { ACTIVE_IN, DLL, GPU } from "../../config/configSchema";
 import t from "../../i18n/i18n";
-import { MakoRestartLabel, MakoSectionHeader } from "../MakoUi";
+import { MakoSectionHeader } from "../MakoUi";
 import type { ConfigurationGroupProps } from "./types";
 import { CollapseControl } from "./CollapseControl";
 
@@ -29,11 +29,7 @@ export function ManualOverridesConfigurationGroup({
         <PanelSectionRow>
           <div className="MAKO_ManualOverrideFields">
             <TextField
-              label={
-                <MakoRestartLabel
-                  label={t("CONFIG_DLL_PATH", "Lossless.dll Path (Restart)")}
-                />
-              }
+              label={t("CONFIG_DLL_PATH", "Lossless.dll Path")}
               description={
                 <span className="Mako_OptionDescription">
                   {t(
@@ -49,14 +45,12 @@ export function ManualOverridesConfigurationGroup({
             />
 
             <TextField
-              label={
-                <MakoRestartLabel label={t("CONFIG_GPU", "GPU (Restart)")} />
-              }
+              label={t("CONFIG_GPU", "GPU")}
               description={
                 <span className="MAKO_GpuDescription Mako_OptionDescription">
                   {t(
                     "CONFIG_GPU_DESC",
-                    "Optional GPU name, vendor:device ID, or PCI bus ID. Restart the game after changing it.",
+                    "Optional GPU name, vendor:device ID, or PCI bus ID. Applies in the running game after a brief pause.",
                   )}
                 </span>
               }

@@ -396,6 +396,17 @@ class Plugin:
             app_id, display_name, source_profile
         )
 
+    async def create_game_profile(
+            self,
+            app_id: str,
+            display_name: str,
+            source_profile: str = None,
+    ) -> ProfileResponse:
+        """Create a profile for a Steam app or shortcut before it first runs."""
+        return self.configuration_service.create_game_profile(
+            app_id, display_name, source_profile
+        )
+
     async def set_current_profile(self, profile_name: str) -> ProfileResponse:
         """Set the current active profile
 

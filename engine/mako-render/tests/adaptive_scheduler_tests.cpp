@@ -706,7 +706,7 @@ namespace {
         try {
             AdaptiveScheduler scheduler({
                 .targetFps = 120,
-                .maximumMultiplier = 6,
+                .maximumMultiplier = 7,
                 .generatedFrameCapacity = 3,
             });
             static_cast<void>(scheduler);
@@ -721,14 +721,14 @@ namespace {
             AdaptiveScheduler scheduler({
                 .targetFps = 120,
                 .maximumMultiplier = 5,
-                .generatedFrameCapacity = 5,
+                .generatedFrameCapacity = 6,
             });
             static_cast<void>(scheduler);
         } catch (const std::invalid_argument&) {
             invalidCapacityRejected = true;
         }
         require(invalidCapacityRejected,
-            "scheduler accepted more than four generated-frame slots");
+            "scheduler accepted more than five generated-frame slots");
     }
 
     void testGeneratedDeliveryWindowContract() {

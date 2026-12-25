@@ -131,14 +131,14 @@ export function EffectsChecklist({
       height: "34px",
       minHeight: "34px",
       padding: "0 9px",
-      border: "1px solid rgba(77, 170, 190, 0.3)",
-      borderRadius: "5px",
+      border: "1px solid rgba(255, 255, 255, 0.1)",
+      borderRadius: "2px",
       background: highlighted
-        ? "rgba(62, 130, 156, 0.62)"
-        : "rgba(18, 48, 65, 0.46)",
-      outline: highlighted ? "2px solid #83bff0" : "2px solid transparent",
+        ? "rgba(255, 255, 255, 0.16)"
+        : "rgba(255, 255, 255, 0.06)",
+      outline: highlighted ? "2px solid #ffffff" : "2px solid transparent",
       outlineOffset: "-2px",
-      color: "#edf8fb",
+      color: "#ffffff",
       textAlign: "center" as const,
       lineHeight: 1,
       opacity: disabled ? 0.45 : 1,
@@ -286,17 +286,17 @@ export function EffectsChecklist({
             minHeight: "40px",
             padding: "7px 12px",
             border: summaryHighlighted
-              ? "1px solid rgba(131, 191, 240, 0.8)"
-              : "1px solid rgba(77, 170, 190, 0.32)",
-            borderRadius: "7px",
+              ? "1px solid rgba(255, 255, 255, 0.1)"
+              : "1px solid rgba(255, 255, 255, 0.1)",
+            borderRadius: "2px",
             background: summaryHighlighted
-              ? "rgba(62, 130, 156, 0.62)"
-              : "rgba(18, 48, 65, 0.72)",
+              ? "rgba(255, 255, 255, 0.16)"
+              : "rgba(255, 255, 255, 0.06)",
             outline: summaryHighlighted
-              ? "2px solid #83bff0"
+              ? "2px solid #ffffff"
               : "2px solid transparent",
             outlineOffset: "-2px",
-            color: "#edf8fb",
+            color: "#ffffff",
             fontSize: "14px",
           }}
         >
@@ -334,9 +334,9 @@ export function EffectsChecklist({
               boxSizing: "border-box",
               marginTop: "6px",
               padding: "4px",
-              border: "1px solid rgba(77, 170, 190, 0.22)",
-              borderRadius: "7px",
-              background: "rgba(7, 31, 49, 0.48)",
+              border: "1px solid rgba(255, 255, 255, 0.1)",
+              borderRadius: "2px",
+              background: "transparent",
             }}
           >
             <MakoFocusable
@@ -428,17 +428,17 @@ export function EffectsChecklist({
                           minHeight: `${EFFECT_ROW_HEIGHT}px`,
                           flex: `0 0 ${EFFECT_ROW_HEIGHT}px`,
                           padding: "6px 9px",
-                          borderRadius: "5px",
+                          borderRadius: "2px",
                           background: highlighted
-                            ? "rgba(62, 130, 156, 0.62)"
+                            ? "rgba(255, 255, 255, 0.16)"
                             : enabled
-                              ? "rgba(49, 108, 132, 0.38)"
+                              ? "rgba(255, 255, 255, 0.06)"
                               : "transparent",
                           outline: highlighted
-                            ? "2px solid #83bff0"
+                            ? "2px solid #ffffff"
                             : "2px solid transparent",
                           outlineOffset: "-2px",
-                          color: "#edf8fb",
+                          color: "#ffffff",
                           fontSize: "13px",
                         }}
                       >
@@ -463,9 +463,9 @@ export function EffectsChecklist({
                             height: "18px",
                             flex: "0 0 18px",
                             marginLeft: "8px",
-                            border: `1px solid ${enabled ? "#83bff0" : "rgba(198, 226, 238, 0.5)"}`,
+                            border: `1px solid ${enabled ? "#1a9fff" : "rgba(255, 255, 255, 0.5)"}`,
                             borderRadius: "4px",
-                            background: enabled ? "#3b8cad" : "transparent",
+                            background: enabled ? "#1a9fff" : "transparent",
                             fontSize: "12px",
                             fontWeight: 700,
                           }}

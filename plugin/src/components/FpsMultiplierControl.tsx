@@ -2,32 +2,30 @@ import type { ConfigurationEditorProps } from "./settings/types";
 import type { ModelFamilyWarning } from "../hooks/useModelWarnings";
 import { ModelWarning } from "./ModelWarning";
 import {
-  Dropdown,
   Field,
   PanelSectionRow,
   SliderField,
   ToggleField,
 } from "@decky/ui";
-import {
-  useContext,
-  useLayoutEffect,
-  useRef,
-  type ComponentProps,
-  type ComponentType,
-  type Ref,
-} from "react";
+import { MakoDropdown } from "./MakoDropdown";
+import { useContext, type ComponentProps } from "react";
 import {
   ADAPTIVE_FRACTIONAL_REAL_FRAME_PRIORITY_AUTO,
   ADAPTIVE_FRACTIONAL_REAL_FRAME_PRIORITY_HIGH,
   ADAPTIVE_FRACTIONAL_REAL_FRAME_PRIORITY_LOW,
   ADAPTIVE_FRACTIONAL_REAL_FRAME_PRIORITY_MEDIUM,
   ADAPTIVE_FRACTIONAL_REAL_FRAME_PRIORITY_VERY_HIGH,
+  ADAPTIVE_MAX_MULTIPLIER_MAX,
   ADAPTIVE_MINIMUM_BASE_FPS,
   ADAPTIVE_STABLE_CADENCE,
   ADAPTIVE_TARGET_REFRESH_RATE,
   type AdaptiveFractionalRealFramePriority,
+  FLOW_SCALE,
+  FLOW_SCALE_MAX,
+  FLOW_SCALE_MIN,
   FRAME_GENERATION_ENABLED,
   MAKO_FG_MODE,
+  PERFORMANCE_MODE,
   FG_CAMERA_INPUT,
   FG_MOVEMENT_INPUT,
   FG_MOTION_BOOST,
@@ -45,6 +43,7 @@ import {
   isFractionalAdaptivePresetEnabled,
   steadyBaseCapChanges,
 } from "../config/fractionalAdaptivePreset";
+import { ultraPerformanceFlowScale } from "../config/ultraPerformancePreset";
 import {
   FRAME_GENERATION_TYPES,
   frameGenerationType,
@@ -61,7 +60,8 @@ import {
 import {
   frameGenerationModelChoice,
   frameGenerationModelChoiceChanges,
-  frameGenerationModelChoices,
+  effectivePerformanceMode,
+  FRAME_GENERATION_MODEL_CHOICES,
   frameGenerationModelLabel,
   type FrameGenerationModelChoice,
 } from "../config/frameGenerationModelChoice";
@@ -82,48 +82,86 @@ import {
   fgInputLabel,
 } from "../config/fgInput";
 import t from "../i18n/i18n";
-import { MakoRestartLabel, MakoRevealed, MakoSettingRelationship } from "./MakoUi";
+import {
+  MakoRestartLabel,
+  MakoRevealed,
+  MakoSettingRelationship,
+} from "./MakoUi";
 import { InfoHiddenContext, MakoInfo } from "./MakoInfo";
 import { PartitionedSplitBar } from "./PartitionedSplitBar";
 
 const DEFAULT_CONFIGURATION = getDefaults();
-const GENERATION_MULTIPLIER_CHOICES = [0, 2, 3, 4, 5] as const;
-const GENERATION_MULTIPLIER_SLIDER_MAX =
-  GENERATION_MULTIPLIER_CHOICES.length - 1;
-const GENERATION_MULTIPLIER_FOCUS_SELECTOR =
-  "[role='slider'], [role='button'], button, input, select, [tabindex]:not([tabindex='-1'])";
+const GENERATION_MULTIPLIER_MAX = ADAPTIVE_MAX_MULTIPLIER_MAX;
 
-type GenerationSlider = "adaptive" | "fixed" | "boost";
-
-interface SteamSliderNavigationHandle {
-  BFocusWithin(): boolean;
-  ChildTakeFocus(): boolean;
-  TakeFocus(): boolean;
-}
-
-type SteamSliderFieldProps = ComponentProps<typeof SliderField> & {
-  navRef?: Ref<SteamSliderNavigationHandle>;
-};
-
-// Steam supports navRef here even though Decky's SliderField type omits it.
-const SteamSliderField = SliderField as ComponentType<SteamSliderFieldProps>;
-
-function multiplierSliderPosition(multiplier: number): number {
-  const position = GENERATION_MULTIPLIER_CHOICES.findIndex(
-    (choice) => choice === multiplier,
+/**
+ * The slider of decky-lsfg-vk: Steam's own control with a labelled notch per
+ * choice. It counts from 1, because Steam's D-pad can get stuck at zero.
+ */
+function NotchedSlider({
+  label,
+  description,
+  notches,
+  value,
+  onChange,
+}: Pick<ComponentProps<typeof SliderField>, "description" | "value"> & {
+  label: string;
+  notches: readonly string[];
+  onChange: (value: number) => void;
+}) {
+  return (
+    <PanelSectionRow>
+      <SliderField
+        label={label}
+        description={description}
+        value={value}
+        min={1}
+        max={notches.length}
+        step={1}
+        notchCount={notches.length}
+        notchLabels={notches.map((notch, index) => ({
+          notchIndex: index,
+          label: notch,
+          value: index + 1,
+        }))}
+        notchTicksVisible
+        showValue={false}
+        onChange={(next) => {
+          if (Number.isInteger(next) && next >= 1 && next <= notches.length)
+            onChange(next);
+        }}
+      />
+    </PanelSectionRow>
   );
-  return position >= 0 ? position : 1;
 }
 
-function multiplierAtSliderPosition(position: number): number | undefined {
-  if (
-    !Number.isInteger(position) ||
-    position < 0 ||
-    position > GENERATION_MULTIPLIER_SLIDER_MAX
-  ) {
-    return undefined;
-  }
-  return GENERATION_MULTIPLIER_CHOICES[position];
+/** 1 pauses generation live; every other stop is the multiplier itself. */
+function MultiplierSlider({
+  label,
+  description,
+  multiplier,
+  enabled,
+  onChange,
+}: Pick<ComponentProps<typeof SliderField>, "description"> & {
+  label: string;
+  multiplier: number;
+  enabled: boolean;
+  onChange: (multiplier: number | null) => void;
+}) {
+  const off = t("MULTIPLIER_OFF", "OFF");
+  const value = enabled
+    ? Math.min(GENERATION_MULTIPLIER_MAX, Math.max(2, multiplier))
+    : 1;
+  return (
+    <NotchedSlider
+      label={`${label} · ${enabled ? `${value}x` : off}`}
+      description={description}
+      notches={Array.from({ length: GENERATION_MULTIPLIER_MAX }, (_, index) =>
+        index === 0 ? off : `${index + 1}X`,
+      )}
+      value={value}
+      onChange={(next) => onChange(next === 1 ? null : next)}
+    />
+  );
 }
 
 function frameGenerationTypeLabel(type: FrameGenerationType): string {
@@ -150,22 +188,7 @@ export function FpsMultiplierControl({
   displayRefreshHz?: number | null;
   partitionedOutputLimitFps?: number | null;
 }) {
-  const pendingSliderFocus = useRef<{
-    mode: GenerationSlider;
-    ownerDocument: Document;
-  }>();
-  const adaptiveMultiplierNavigation =
-    useRef<SteamSliderNavigationHandle>(null);
-  const fixedMultiplierNavigation = useRef<SteamSliderNavigationHandle>(null);
-  const boostNavigation = useRef<SteamSliderNavigationHandle>(null);
-  const navigationFor = (mode: GenerationSlider) => {
-    if (mode === "boost") return boostNavigation.current;
-    return mode === "adaptive"
-      ? adaptiveMultiplierNavigation.current
-      : fixedMultiplierNavigation.current;
-  };
   const motionBoost = effectiveFgMotionBoost(config.fg_motion_boost);
-  const boostEnabled = motionBoost !== "off";
   const targetFps = config.target_fps;
   const adaptiveMaxMultiplier =
     config.adaptive_max_multiplier ??
@@ -189,7 +212,10 @@ export function FpsMultiplierControl({
   // Hide info removes descriptions, but Partitioned's split bar is live state and stays.
   const infoHidden = useContext(InfoHiddenContext);
   const partitionedRefresh = partitionedRefreshHz(displayRefreshHz);
-  const outputFps = partitionedOutputFps(partitionedRefresh, partitionedOutputLimitFps);
+  const outputFps = partitionedOutputFps(
+    partitionedRefresh,
+    partitionedOutputLimitFps,
+  );
   const partitionedLimit = config.base_fps_cap ?? 0;
   const realFps = partitionedEffectiveRealFps(config);
   const partitionedLimitLower =
@@ -198,7 +224,11 @@ export function FpsMultiplierControl({
   // user having paused generation. Show the resulting real-only split.
   const partitionedPaused =
     !frameGenerationEnabled || realFps >= partitionedRefresh;
-  const partitionedActiveSplit = partitionedSplit(realFps, fixedMultiplier, outputFps);
+  const partitionedActiveSplit = partitionedSplit(
+    realFps,
+    fixedMultiplier,
+    outputFps,
+  );
   const realFpsSlider = partitionedSlider(outputFps, partitionedLimit);
   const fractionalPriority = (config.adaptive_fractional_real_frame_priority ??
     ADAPTIVE_FRACTIONAL_REAL_FRAME_PRIORITY_AUTO) as AdaptiveFractionalRealFramePriority;
@@ -274,60 +304,14 @@ export function FpsMultiplierControl({
             ? { real: 4, generated: 1 }
             : undefined;
 
-  useLayoutEffect(() => {
-    const pending = pendingSliderFocus.current;
-    if (!pending) return;
-    const navigation = navigationFor(pending.mode);
-    if (navigation?.ChildTakeFocus() || navigation?.TakeFocus()) {
-      pendingSliderFocus.current = undefined;
-      return;
-    }
-    const container = pending.ownerDocument.querySelector<HTMLElement>(
-      `.Mako_GenerationSlider--${pending.mode}`,
-    );
-    const target = container?.matches(GENERATION_MULTIPLIER_FOCUS_SELECTOR)
-      ? container
-      : container?.querySelector<HTMLElement>(
-          GENERATION_MULTIPLIER_FOCUS_SELECTOR,
-        );
-    target?.focus({ preventScroll: true });
-    pendingSliderFocus.current = undefined;
-  }, [frameGenerationEnabled, boostEnabled]);
-
-  const retainSliderFocus = (
-    mode: GenerationSlider,
-    nextEnabled: boolean,
-  ) => {
-    // Remount Steam's slider at zero so D-pad right can leave Off.
-    if (nextEnabled === (mode === "boost" ? boostEnabled : frameGenerationEnabled)) return;
-    const navigation = navigationFor(mode);
-    const activeElement = document.activeElement as HTMLElement | null;
-    const container = activeElement?.closest(
-      `.Mako_GenerationSlider--${mode}`,
-    );
-    if (navigation?.BFocusWithin() || (container && activeElement)) {
-      pendingSliderFocus.current = {
-        mode,
-        ownerDocument: activeElement?.ownerDocument ?? document,
-      };
-    }
-  };
-
   return (
     <>
       <PanelSectionRow>
         <ToggleField
-          label={
-            <MakoRestartLabel
-              label={t(
-                "FRAME_GENERATION_PROVISIONED",
-                "Enable Frame-gen (Restart)",
-              )}
-            />
-          }
+          label={t("FRAME_GENERATION_PROVISIONED", "Enable Frame-gen")}
           description={t(
             "FRAME_GENERATION_PROVISIONED_DESC",
-            "Enable before launch to load Frame Generation; turn off for Scaling or Shaders only.",
+            "Turns Frame Generation on or off, also while the game runs. Turning it on can pause the game briefly; if nothing changes, switch the game's resolution or restart it.",
           )}
           checked={frameGenerationProvisioned}
           bottomSeparator={frameGenerationProvisioned ? undefined : "none"}
@@ -339,164 +323,110 @@ export function FpsMultiplierControl({
 
       {frameGenerationProvisioned && (
         <>
-          <PanelSectionRow>
-            <Field
-              label={
-                <MakoRestartLabel
-                  label={t(
-                    "CONFIG_FG_MODEL",
-                    "Frame Generation Model (Restart)",
-                  )}
-                />
+          {generationType === "fixed" && (
+            <MultiplierSlider
+              label={t("FIXED_MULTIPLIER", "FPS Multiplier")}
+              description={t(
+                "FIXED_MULTIPLIER_DESC",
+                "2x–6x sets a constant output ratio; 6x costs more and suits high-refresh displays. OFF pauses generation live without unloading resources.",
+              )}
+              multiplier={fixedMultiplier}
+              enabled={frameGenerationEnabled}
+              onChange={(multiplier) =>
+                void (multiplier === null
+                  ? onConfigChange(FRAME_GENERATION_ENABLED, false)
+                  : onConfigUpdate({
+                      frame_generation_enabled: true,
+                      multiplier,
+                    }))
               }
-              description={
-                <>
-                  <MakoInfo>
-                    {t(
-                      "CONFIG_FG_MODEL_DESC",
-                      "MAKO FG installs alongside MAKO Renderer and needs no Lossless Scaling. LSFG 3.1 Quality and LSFG 3.1 Performance need Lossless Scaling and switch live; Performance is lighter but ghosts more. LSFG 4.0 needs a Lossless Scaling version that includes it. Changing to or from MAKO FG or LSFG 4.0 needs a restart.",
-                    )}
-                  </MakoInfo>
-                  <ModelWarning
-                    family="frame-generation"
-                    warning={modelWarning}
-                  />
-                </>
+            />
+          )}
+          {config.adaptive && (
+            <MultiplierSlider
+              label={t(
+                "ADAPTIVE_MAX_MULTIPLIER",
+                "Maximum Adaptive Multiplier",
+              )}
+              description={t(
+                "ADAPTIVE_MAX_MULTIPLIER_DESC",
+                "Use OFF to pause or resume Frame Generation live without unloading its resources. Otherwise this is the interpolation ceiling, not a fixed ratio; Adaptive may use lower or fractional multipliers. Set it only as high as needed to reach Target FPS. Test 2x–6x per game.",
+              )}
+              multiplier={adaptiveMaxMultiplier}
+              enabled={frameGenerationEnabled}
+              onChange={(multiplier) =>
+                void (multiplier === null
+                  ? onConfigChange(FRAME_GENERATION_ENABLED, false)
+                  : onConfigUpdate({
+                      frame_generation_enabled: true,
+                      adaptive_max_multiplier: multiplier,
+                    }))
               }
-              childrenLayout="below"
-              childrenContainerWidth="max"
-            >
-              <Dropdown
-                menuLabel={t(
-                  "CONFIG_FG_MODEL",
-                  "Frame Generation Model (Restart)",
-                )}
-                rgOptions={frameGenerationModelChoices(config).map(
-                  (choice) => ({
-                    data: choice,
-                    label: frameGenerationModelLabel(choice),
-                  }),
-                )}
-                selectedOption={frameGenerationModelChoice(config)}
-                onChange={(option) =>
-                  void onConfigUpdate(
-                    frameGenerationModelChoiceChanges(
-                      option.data as FrameGenerationModelChoice,
-                    ),
-                  )
-                }
-              />
-            </Field>
-          </PanelSectionRow>
-          {config.frame_generation_model === "mako-fg" && (
+            />
+          )}
+          {generationType === "partitioned" && (
             <MakoRevealed>
               <PanelSectionRow>
-                <Field
-                  label={t("CONFIG_MAKO_FG_MODE", "MAKO FG Mode")}
-                  description={t(
-                    "CONFIG_MAKO_FG_MODE_DESC",
-                    "How often MAKO FG works out motion. Balanced suits most games. Performance and Extra Performance free more GPU time but can add artifacts. Quality works it out for every frame. Ultra Performance uses at least Performance.",
-                  )}
-                  childrenLayout="below"
-                  childrenContainerWidth="max"
-                >
-                  <Dropdown
-                    rgOptions={makoFgModeChoices(config).map((mode) => ({
-                      data: mode,
-                      label: makoFgModeLabel(mode),
-                    }))}
-                    selectedOption={effectiveMakoFgMode(config)}
-                    onChange={(option) =>
-                      onConfigChange(MAKO_FG_MODE, option.data as MakoFgMode)
-                    }
-                  />
-                </Field>
-              </PanelSectionRow>
-
-              <PanelSectionRow>
-                <Field
-                  label={
-                    <MakoRestartLabel
-                      label={t("CONFIG_FG_MOVEMENT_INPUT", "Movement Control (Optional)")}
-                    />
+                <SliderField
+                  label={`${t("PARTITIONED_REAL_FPS", "Real FPS")} (${
+                    !partitionedPaused
+                      ? `${partitionedActiveSplit.real} · ${partitionedRatio(partitionedActiveSplit)}x`
+                      : t("PARTITIONED_PAUSED", "Paused")
+                  })`}
+                  description={
+                    <>
+                      {!infoHidden && (
+                        <div>
+                          {t(
+                            "PARTITIONED_REAL_FPS_DESC",
+                            "Slide left for more generated frames or right for more real frames. The right end pauses generation. Real FPS Limit excludes generated frames. Steam’s limit counts both.",
+                          )}
+                        </div>
+                      )}
+                      {!infoHidden &&
+                        partitionedLimitLower &&
+                        !partitionedPaused && (
+                          <MakoSettingRelationship>
+                            {t(
+                              "PARTITIONED_LIMIT_RELATION",
+                              "Real FPS Limit ({fps} FPS) is lower and applies instead.",
+                              { fps: realFps },
+                            )}
+                          </MakoSettingRelationship>
+                        )}
+                      <PartitionedSplitBar
+                        real={partitionedActiveSplit.real}
+                        generated={partitionedActiveSplit.generated}
+                        multiplier={partitionedActiveSplit.multiplier}
+                        outputFps={outputFps}
+                        steamLimited={outputFps < partitionedRefresh}
+                        assumedRefresh={displayRefreshHz === null}
+                        paused={partitionedPaused}
+                        belowText={!infoHidden}
+                      />
+                    </>
                   }
-                  description={t(
-                    "CONFIG_FG_MOVEMENT_INPUT_DESC",
-                    "Can smooth out character movement and reduce ghosting and smearing when you start, stop or suddenly change direction. Pick the stick or keys that move your character.",
+                  value={realFpsSlider.positionForFps(
+                    partitionedPaused ? outputFps : partitionedActiveSplit.real,
                   )}
-                  childrenLayout="below"
-                  childrenContainerWidth="max"
-                >
-                  <Dropdown
-                    rgOptions={FG_MOVEMENT_INPUT_CHOICES.map((value) => ({
-                      data: value,
-                      label: fgInputLabel(value),
-                    }))}
-                    selectedOption={effectiveFgMovementInput(
-                      config.fg_movement_input,
-                    )}
-                    onChange={(option) =>
-                      onConfigChange(FG_MOVEMENT_INPUT, option.data as string)
-                    }
-                  />
-                </Field>
-              </PanelSectionRow>
-
-              <PanelSectionRow>
-                <Field
-                  label={
-                    <MakoRestartLabel
-                      label={t("CONFIG_FG_CAMERA_INPUT", "Camera Control (Optional)")}
-                    />
-                  }
-                  description={t(
-                    "CONFIG_FG_CAMERA_INPUT_DESC",
-                    "Can smooth out camera movement, reduce ghosting on characters when you reverse direction, and keep screen edges cleaner. Pick the stick or mouse that turns the camera.",
-                  )}
-                  childrenLayout="below"
-                  childrenContainerWidth="max"
-                >
-                  <Dropdown
-                    rgOptions={FG_CAMERA_INPUT_CHOICES.map((value) => ({
-                      data: value,
-                      label: fgInputLabel(value),
-                    }))}
-                    selectedOption={effectiveFgCameraInput(config.fg_camera_input)}
-                    onChange={(option) =>
-                      onConfigChange(FG_CAMERA_INPUT, option.data as string)
-                    }
-                  />
-                </Field>
-              </PanelSectionRow>
-
-              <PanelSectionRow>
-                <SteamSliderField
-                  key={boostEnabled ? "boost-on" : "boost-off"}
-                  navRef={boostNavigation}
-                  className="Mako_GenerationSlider--boost"
-                  label={`${t("CONFIG_FG_MOTION_BOOST", "Motion Boost")} (${fgMotionBoostLabel(motionBoost)})`}
-                  description={t(
-                    "CONFIG_FG_MOTION_BOOST_DESC",
-                    "Helps motion look smoother, especially when the game runs below 45 real FPS. Higher levels can soften moving details.",
-                  )}
-                  value={FG_MOTION_BOOST_CHOICES.indexOf(motionBoost)}
-                  min={0}
-                  max={FG_MOTION_BOOST_CHOICES.length - 1}
+                  min={1}
+                  max={realFpsSlider.pausePosition}
                   step={1}
-                  validValues="steps"
-                  minimumDpadGranularity={1}
-                  notchCount={FG_MOTION_BOOST_CHOICES.length}
-                  notchTicksVisible
-                  onChange={(position) => {
-                    const level = FG_MOTION_BOOST_CHOICES[position];
-                    if (level === undefined || level === motionBoost) return;
-                    retainSliderFocus("boost", level !== "off");
-                    void onConfigChange(FG_MOTION_BOOST, level);
-                  }}
+                  onChange={(position) =>
+                    onConfigUpdate(
+                      partitionedSliderChanges(
+                        realFpsSlider.fpsForPosition(position),
+                        partitionedRefresh,
+                        partitionedLimit,
+                        outputFps,
+                      ),
+                    )
+                  }
                 />
               </PanelSectionRow>
             </MakoRevealed>
           )}
+
           <PanelSectionRow>
             <Field
               label={t("FRAME_GENERATION_TYPE", "Frame Generation Type")}
@@ -507,7 +437,7 @@ export function FpsMultiplierControl({
               childrenLayout="below"
               childrenContainerWidth="max"
             >
-              <Dropdown
+              <MakoDropdown
                 menuLabel={t("FRAME_GENERATION_TYPE", "Frame Generation Type")}
                 rgOptions={FRAME_GENERATION_TYPES.map((type) => ({
                   data: type,
@@ -580,7 +510,8 @@ export function FpsMultiplierControl({
                                   "At {target} FPS, expect about {cap} real and {generated_fps} generated FPS ({real}:{generated}). Actual rates vary. This overrides Real FPS Limit.",
                                   {
                                     real: fractionalPriorityRatio.real,
-                                    generated: fractionalPriorityRatio.generated,
+                                    generated:
+                                      fractionalPriorityRatio.generated,
                                     target: targetFps,
                                     cap: fractionalPriorityCapLabel,
                                     generated_fps: fractionalGeneratedFpsLabel,
@@ -596,7 +527,7 @@ export function FpsMultiplierControl({
                       childrenLayout="below"
                       childrenContainerWidth="max"
                     >
-                      <Dropdown
+                      <MakoDropdown
                         rgOptions={fractionalPriorityOptions}
                         selectedOption={fractionalPriority}
                         onChange={(option) =>
@@ -681,153 +612,186 @@ export function FpsMultiplierControl({
                   }
                 />
               </PanelSectionRow>
-              <PanelSectionRow>
-                <SteamSliderField
-                  key={`adaptive-${frameGenerationEnabled ? "active" : "paused"}`}
-                  navRef={adaptiveMultiplierNavigation}
-                  className="Mako_GenerationMultiplierSlider Mako_GenerationSlider--adaptive"
-                  label={`${t("ADAPTIVE_MAX_MULTIPLIER", "Maximum Adaptive Multiplier")} (${frameGenerationEnabled ? adaptiveMaxMultiplier : 0}x)`}
-                  description={
-                    <span style={{ display: "block", paddingBottom: "2px" }}>
-                      {t(
-                        "ADAPTIVE_MAX_MULTIPLIER_DESC",
-                        "Use 0x to pause or resume Frame Generation live without unloading its resources. Otherwise this is the interpolation ceiling, not a fixed ratio; Adaptive may use lower or fractional multipliers. Set it only as high as needed to reach Target FPS. Test 2x–5x per game.",
-                      )}
-                    </span>
-                  }
-                  value={
-                    frameGenerationEnabled
-                      ? multiplierSliderPosition(adaptiveMaxMultiplier)
-                      : 0
-                  }
-                  min={0}
-                  max={GENERATION_MULTIPLIER_SLIDER_MAX}
-                  step={1}
-                  validValues="steps"
-                  minimumDpadGranularity={1}
-                  notchCount={GENERATION_MULTIPLIER_CHOICES.length}
-                  notchTicksVisible
-                  onChange={(position) => {
-                    const value = multiplierAtSliderPosition(position);
-                    if (value === 0) {
-                      retainSliderFocus("adaptive", false);
-                      void onConfigChange(FRAME_GENERATION_ENABLED, false);
-                    } else if (value !== undefined) {
-                      retainSliderFocus("adaptive", true);
-                      void onConfigUpdate({
-                        frame_generation_enabled: true,
-                        adaptive_max_multiplier: value,
-                      });
-                    }
-                  }}
-                />
-              </PanelSectionRow>
             </MakoRevealed>
           )}
 
-          {generationType === "fixed" && (
+          <PanelSectionRow>
+            <Field
+              label={t("CONFIG_FG_MODEL", "Frame Generation Model")}
+              description={
+                <>
+                  <MakoInfo>
+                    {t(
+                      "CONFIG_FG_MODEL_DESC",
+                      "MAKO FG installs alongside MAKO Renderer and needs no Lossless Scaling. LSFG 3.1 needs Lossless Scaling. LSFG 4.0 needs a Lossless Scaling version that includes it. Changing the model applies in the running game; the first switch can pause it briefly.",
+                    )}
+                  </MakoInfo>
+                  <ModelWarning
+                    family="frame-generation"
+                    warning={modelWarning}
+                  />
+                </>
+              }
+              childrenLayout="below"
+              childrenContainerWidth="max"
+            >
+              <MakoDropdown
+                menuLabel={t("CONFIG_FG_MODEL", "Frame Generation Model")}
+                rgOptions={FRAME_GENERATION_MODEL_CHOICES.map((choice) => ({
+                  data: choice,
+                  label: frameGenerationModelLabel(choice),
+                }))}
+                selectedOption={frameGenerationModelChoice(config)}
+                onChange={(option) =>
+                  void onConfigUpdate(
+                    frameGenerationModelChoiceChanges(
+                      option.data as FrameGenerationModelChoice,
+                    ),
+                  )
+                }
+              />
+            </Field>
+          </PanelSectionRow>
+          <PanelSectionRow>
+            <SliderField
+              label={`${t("CONFIG_FLOW_SCALE", "Flow Scale")} (${Math.round((config.ultra_performance ? ultraPerformanceFlowScale(config) : config.flow_scale) * 100)}%)`}
+              description={t(
+                "CONFIG_FLOW_SCALE_DESC",
+                "Frame Generation motion-estimation resolution. Lower saves GPU work; higher improves quality and reduces ghosting.",
+              )}
+              value={
+                config.ultra_performance
+                  ? ultraPerformanceFlowScale(config)
+                  : config.flow_scale
+              }
+              min={FLOW_SCALE_MIN}
+              max={FLOW_SCALE_MAX}
+              step={0.01}
+              disabled={config.ultra_performance}
+              onChange={(value) => onConfigChange(FLOW_SCALE, value)}
+            />
+          </PanelSectionRow>
+          {frameGenerationModelChoice(config) === "lsfg-3.1" && (
             <MakoRevealed>
               <PanelSectionRow>
-                <SteamSliderField
-                  key={`fixed-${frameGenerationEnabled ? "active" : "paused"}`}
-                  navRef={fixedMultiplierNavigation}
-                  className="Mako_GenerationMultiplierSlider Mako_GenerationSlider--fixed"
-                  label={`${t("FIXED_MULTIPLIER", "Fixed Multiplier")} (${frameGenerationEnabled ? fixedMultiplier : 0}x)`}
+                <ToggleField
+                  label={t("CONFIG_PERFORMANCE_MODE", "Performance Mode")}
                   description={t(
-                    "FIXED_MULTIPLIER_DESC",
-                    "2x–5x sets a constant output ratio; 5x costs more and suits high-refresh displays. 0x pauses generation live without unloading resources.",
+                    "CONFIG_PERFORMANCE_MODE_DESC",
+                    "Uses the lighter LSFG 3.1 model, which ghosts more. Changes while you play. Ultra Performance keeps it on.",
                   )}
-                  value={
-                    frameGenerationEnabled
-                      ? multiplierSliderPosition(fixedMultiplier)
-                      : 0
-                  }
-                  min={0}
-                  max={GENERATION_MULTIPLIER_SLIDER_MAX}
-                  step={1}
-                  validValues="steps"
-                  minimumDpadGranularity={1}
-                  notchCount={GENERATION_MULTIPLIER_CHOICES.length}
-                  notchTicksVisible
-                  onChange={(position) => {
-                    const value = multiplierAtSliderPosition(position);
-                    if (value === 0) {
-                      retainSliderFocus("fixed", false);
-                      void onConfigChange(FRAME_GENERATION_ENABLED, false);
-                    } else if (value !== undefined) {
-                      retainSliderFocus("fixed", true);
-                      void onConfigUpdate({
-                        frame_generation_enabled: true,
-                        multiplier: value,
-                      });
-                    }
-                  }}
+                  checked={effectivePerformanceMode(config)}
+                  disabled={config.ultra_performance ?? false}
+                  onChange={(value) => onConfigChange(PERFORMANCE_MODE, value)}
                 />
               </PanelSectionRow>
             </MakoRevealed>
           )}
-
-          {generationType === "partitioned" && (
+          {config.frame_generation_model === "mako-fg" && (
             <MakoRevealed>
               <PanelSectionRow>
-                <SliderField
-                  label={`${t("PARTITIONED_REAL_FPS", "Real FPS")} (${
-                    !partitionedPaused
-                      ? `${partitionedActiveSplit.real} · ${partitionedRatio(partitionedActiveSplit)}x`
-                      : t("PARTITIONED_PAUSED", "Paused")
-                  })`}
-                  description={
-                    <>
-                      {!infoHidden && (
-                        <div>
-                          {t(
-                            "PARTITIONED_REAL_FPS_DESC",
-                            "Slide left for more generated frames or right for more real frames. The right end pauses generation. Real FPS Limit excludes generated frames. Steam’s limit counts both.",
-                          )}
-                        </div>
-                      )}
-                      {!infoHidden && partitionedLimitLower && !partitionedPaused && (
-                        <MakoSettingRelationship>
-                          {t(
-                            "PARTITIONED_LIMIT_RELATION",
-                            "Real FPS Limit ({fps} FPS) is lower and applies instead.",
-                            { fps: realFps },
-                          )}
-                        </MakoSettingRelationship>
-                      )}
-                      <PartitionedSplitBar
-                        real={partitionedActiveSplit.real}
-                        generated={partitionedActiveSplit.generated}
-                        multiplier={partitionedActiveSplit.multiplier}
-                        outputFps={outputFps}
-                        steamLimited={outputFps < partitionedRefresh}
-                        assumedRefresh={displayRefreshHz === null}
-                        paused={partitionedPaused}
-                        belowText={!infoHidden}
-                      />
-                    </>
-                  }
-                  value={realFpsSlider.positionForFps(
-                    partitionedPaused ? outputFps : partitionedActiveSplit.real,
+                <Field
+                  label={t("CONFIG_MAKO_FG_MODE", "MAKO FG Mode")}
+                  description={t(
+                    "CONFIG_MAKO_FG_MODE_DESC",
+                    "How often MAKO FG works out motion. Balanced suits most games. Performance and Extra Performance free more GPU time but can add artifacts. Quality works it out for every frame. Ultra Performance uses at least Performance.",
                   )}
-                  min={1}
-                  max={realFpsSlider.pausePosition}
-                  step={1}
-                  onChange={(position) =>
-                    onConfigUpdate(
-                      partitionedSliderChanges(
-                        realFpsSlider.fpsForPosition(position),
-                        partitionedRefresh,
-                        partitionedLimit,
-                        outputFps,
-                      ),
-                    )
-                  }
-                />
+                  childrenLayout="below"
+                  childrenContainerWidth="max"
+                >
+                  <MakoDropdown
+                    rgOptions={makoFgModeChoices(config).map((mode) => ({
+                      data: mode,
+                      label: makoFgModeLabel(mode),
+                    }))}
+                    selectedOption={effectiveMakoFgMode(config)}
+                    onChange={(option) =>
+                      onConfigChange(MAKO_FG_MODE, option.data as MakoFgMode)
+                    }
+                  />
+                </Field>
               </PanelSectionRow>
+
+              <PanelSectionRow>
+                <Field
+                  label={
+                    <MakoRestartLabel
+                      label={t(
+                        "CONFIG_FG_MOVEMENT_INPUT",
+                        "Movement Control (Optional)",
+                      )}
+                    />
+                  }
+                  description={t(
+                    "CONFIG_FG_MOVEMENT_INPUT_DESC",
+                    "Can smooth out character movement and reduce ghosting and smearing when you start, stop or suddenly change direction. Pick the stick or keys that move your character.",
+                  )}
+                  childrenLayout="below"
+                  childrenContainerWidth="max"
+                >
+                  <MakoDropdown
+                    rgOptions={FG_MOVEMENT_INPUT_CHOICES.map((value) => ({
+                      data: value,
+                      label: fgInputLabel(value),
+                    }))}
+                    selectedOption={effectiveFgMovementInput(
+                      config.fg_movement_input,
+                    )}
+                    onChange={(option) =>
+                      onConfigChange(FG_MOVEMENT_INPUT, option.data as string)
+                    }
+                  />
+                </Field>
+              </PanelSectionRow>
+
+              <PanelSectionRow>
+                <Field
+                  label={
+                    <MakoRestartLabel
+                      label={t(
+                        "CONFIG_FG_CAMERA_INPUT",
+                        "Camera Control (Optional)",
+                      )}
+                    />
+                  }
+                  description={t(
+                    "CONFIG_FG_CAMERA_INPUT_DESC",
+                    "Can smooth out camera movement, reduce ghosting on characters when you reverse direction, and keep screen edges cleaner. Pick the stick or mouse that turns the camera.",
+                  )}
+                  childrenLayout="below"
+                  childrenContainerWidth="max"
+                >
+                  <MakoDropdown
+                    rgOptions={FG_CAMERA_INPUT_CHOICES.map((value) => ({
+                      data: value,
+                      label: fgInputLabel(value),
+                    }))}
+                    selectedOption={effectiveFgCameraInput(
+                      config.fg_camera_input,
+                    )}
+                    onChange={(option) =>
+                      onConfigChange(FG_CAMERA_INPUT, option.data as string)
+                    }
+                  />
+                </Field>
+              </PanelSectionRow>
+
+              <NotchedSlider
+                label={`${t("CONFIG_FG_MOTION_BOOST", "Motion Boost")} · ${fgMotionBoostLabel(motionBoost)}`}
+                description={t(
+                  "CONFIG_FG_MOTION_BOOST_DESC",
+                  "Helps motion look smoother, especially when the game runs below 45 real FPS. Higher levels can soften moving details.",
+                )}
+                notches={FG_MOTION_BOOST_CHOICES.map(fgMotionBoostLabel)}
+                value={FG_MOTION_BOOST_CHOICES.indexOf(motionBoost) + 1}
+                onChange={(position) => {
+                  const level = FG_MOTION_BOOST_CHOICES[position - 1];
+                  if (level !== motionBoost)
+                    void onConfigChange(FG_MOTION_BOOST, level);
+                }}
+              />
             </MakoRevealed>
           )}
-
           <PanelSectionRow>
             <ToggleField
               label={t("ADAPTIVE_SMOOTH_CADENCE", "Smooth Cadence")}
@@ -856,7 +820,7 @@ export function FpsMultiplierControl({
               childrenContainerWidth="max"
               bottomSeparator="none"
             >
-              <Dropdown
+              <MakoDropdown
                 rgOptions={[
                   {
                     data: "follow-steam",

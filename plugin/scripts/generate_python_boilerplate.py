@@ -167,12 +167,12 @@ def generate_script_generation() -> str:
                 )
                 lines.append('                "esac",')
                 lines.append('            ])')
-                # Composition is on by default. Turning it off unsets any
-                # inherited request so the profile's choice always wins.
+                # Composition is on by default. Zero overrides any inherited
+                # request and lets the detached lease follow later changes.
                 lines.append('            if config.get("zink_gamescope_composition", True):')
                 lines.append(f'                lines.append("export {ZINK_COMPOSITE_FORCE_ENV}=1")')
                 lines.append('            else:')
-                lines.append(f'                lines.append("unset {ZINK_COMPOSITE_FORCE_ENV}")')
+                lines.append(f'                lines.append("export {ZINK_COMPOSITE_FORCE_ENV}=0")')
             elif field_name == "zink_gamescope_composition":
                 # Emitted inside the enable_zink block above; it has no
                 # meaning without Zink.

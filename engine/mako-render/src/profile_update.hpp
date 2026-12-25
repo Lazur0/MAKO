@@ -44,6 +44,8 @@ namespace mako::layer {
         bool frameGenerationPrivateRebuild{false};
         bool swapchainRecreationDeferred{false};
         bool processRestartDeferred{false};
+        /// Provisioning, image count or present mode needs a new swapchain.
+        bool swapchainContractChanged{false};
         bool swapchainRecreationRequested{false};
     };
 
@@ -150,6 +152,18 @@ namespace mako::layer {
         }
     };
 
+    /// Ultra Performance also selects MAKO Scaler. The frame-generation and
+    /// spatial transitions commit separately, so only a change that leaves the
+    /// running scaler alone may cross with a private frame-generation context.
+    [[nodiscard]] inline bool ultraPerformanceChangeKeepsScaler(
+            const ls::GameConf& current, const ls::GameConf& requested,
+            const bool scalingEngineConfigured) {
+        return !scalingEngineConfigured || (
+            ls::effectiveScalingMethod(current) ==
+                ls::effectiveScalingMethod(requested) &&
+            current.scaling_method == requested.scaling_method);
+    }
+
     /// Retain settings selected during process/device/backend construction
     /// while allowing unrelated fields from the requested profile to continue
     /// through the normal live-update path.
@@ -160,17 +174,22 @@ namespace mako::layer {
             const bool frameGenerationProvisionedAtStartup,
             const bool scalingEngineConfiguredAtStartup,
             const SwapchainImagePolicy startupImagePolicy,
-            const bool mailboxPresentationCompatibilityConfiguredAtStartup) {
+            const bool mailboxPresentationCompatibilityConfiguredAtStartup,
+            const bool liveModelChangeAvailable = false,
+            const bool liveUltraPerformanceChangeAvailable = false) {
         ProcessStaticProfileProjection projection{
             .runtimeProfile = requested,
             .gpuSelectionPending = requested.gpu != current.gpu,
-            .frameGenerationModelPending =
+            .frameGenerationModelPending = !liveModelChangeAvailable &&
                 !ls::sameFrameGenerationModelChoice(requested, current),
             .frameGenerationProvisioningPending =
                 requested.frame_generation_provisioned !=
                     frameGenerationProvisionedAtStartup,
-            .ultraPerformancePending = requested.ultra_performance !=
-                current.ultra_performance,
+            .ultraPerformancePending =
+                requested.ultra_performance != current.ultra_performance &&
+                !(liveUltraPerformanceChangeAvailable &&
+                    ultraPerformanceChangeKeepsScaler(
+                        current, requested, scalingEngineConfiguredAtStartup)),
             .scalingEnginePending = requested.scaling_enabled !=
                 scalingEngineConfiguredAtStartup,
             .mailboxPresentationCompatibilityPending =
@@ -273,6 +292,9 @@ namespace mako::layer {
         bool effectivePerformanceMode{false};
         ls::MakoFgMode effectiveMakoFgMode{ls::MakoFgMode::Quality};
         size_t requiredGeneratedFrameCapacity{0};
+        bool frameGenerationProvisioned{false};
+        SwapchainImagePolicy imagePolicy{SwapchainImagePolicy::Automatic};
+        bool mailboxPresentation{false};
 
         friend bool operator==(
             const RecreatedProfileResourceKey&,
@@ -301,6 +323,9 @@ namespace mako::layer {
             .effectiveMakoFgMode = ls::effectiveMakoFgMode(profile),
             .requiredGeneratedFrameCapacity =
                 generatedFrameCapacityForActivePolicy(profile),
+            .frameGenerationProvisioned = profile.frame_generation_provisioned,
+            .imagePolicy = swapchainImagePolicy(profile),
+            .mailboxPresentation = profile.mailbox_presentation_compatibility,
         };
     }
 
@@ -314,6 +339,10 @@ namespace mako::layer {
             const RecreatedProfileResourceKey& current,
             const RecreatedProfileResourceKey& requested) noexcept {
         if (current.scalingEnabled != requested.scalingEnabled ||
+                current.frameGenerationProvisioned !=
+                    requested.frameGenerationProvisioned ||
+                current.imagePolicy != requested.imagePolicy ||
+                current.mailboxPresentation != requested.mailboxPresentation ||
                 current.scalingMethod != requested.scalingMethod ||
                 current.scalingSupersampling !=
                     requested.scalingSupersampling ||
@@ -388,7 +417,8 @@ namespace mako::layer {
             const bool frameGenerationResourcesAvailable) {
         if (decision.processRestartDeferred)
             return false;
-        return (decision.spatialScalingChanged &&
+        return decision.swapchainContractChanged ||
+            (decision.spatialScalingChanged &&
                 !decision.spatialScalingLiveRebuild) ||
             ((decision.frameGenerationBackendChanged ||
               decision.generatedFrameCapacityExceeded) &&
@@ -423,8 +453,9 @@ namespace mako::layer {
                 (spatialResourceOwner && decision.spatialScalingChanged))
             return true;
         return frameGenerationResourceOwner && spatialResourceOwner &&
-            decision.generatedFrameCapacityExceeded &&
-            !decision.frameGenerationPrivateRebuild;
+            (decision.swapchainContractChanged ||
+                (decision.generatedFrameCapacityExceeded &&
+                 !decision.frameGenerationPrivateRebuild));
     }
 
     /// A natural swapchain recreation reuses Root's process-wide backend. Keep
@@ -974,6 +1005,10 @@ namespace mako::layer {
         applied.flow_scale = resources.flow_scale;
         applied.mako_fg_mode = resources.mako_fg_mode;
         applied.performance_mode = resources.performance_mode;
+        applied.frame_generation_model = resources.frame_generation_model;
+        applied.lsfg_model = resources.lsfg_model;
+        applied.ultra_performance = resources.ultra_performance;
+        applied.gpu = resources.gpu;
         applied.adaptive = resources.adaptive;
         applied.multiplier = resources.multiplier;
         applied.adaptive_max_multiplier = resources.adaptive_max_multiplier;
@@ -1117,6 +1152,34 @@ namespace mako::layer {
         return std::min(multiplier - 1, generatedFrameCapacity);
     }
 
+    /// Choices a process that prepared for them at startup can change without
+    /// a restart. Everything defaults to the restart boundary.
+    struct LiveProcessChoices {
+        /// Frame Generation interop exists on the device, so switching it on
+        /// needs only a game-owned swapchain recreation.
+        bool frameGenerationProvisioning{false};
+        /// The combined Renderer owns scaling and its surface connection.
+        bool scaling{false};
+        /// Image count and present mode may change with the swapchain.
+        bool swapchainContract{false};
+        /// DLL or FP16 differs from the running frame-generation backend.
+        bool backendInputsChanged{false};
+        /// DLL or FP16 differs from what the running scaler was built with.
+        bool spatialInputsChanged{false};
+    };
+
+    /// Switching Frame Generation off keeps this context's resources and
+    /// behaves exactly like 0x, so switching it on again is immediate.
+    [[nodiscard]] inline ls::GameConf pauseInsteadOfUnprovisioning(
+            ls::GameConf requested, const ls::GameConf& applied, const bool live) {
+        if (live && applied.frame_generation_provisioned &&
+                !requested.frame_generation_provisioned) {
+            requested.frame_generation_provisioned = true;
+            requested.frame_generation_enabled = false;
+        }
+        return requested;
+    }
+
     /// Build the profile that can be applied to an existing context while
     /// retaining requested resource-shape and process-static fields for their
     /// documented boundary. A pending restart-only edit must not prevent an
@@ -1133,44 +1196,94 @@ namespace mako::layer {
             const std::optional<uint32_t> displayRefreshHz = std::nullopt,
             const bool hdrScalingActive = false,
             const bool hdrFrameGenerationPrecisionChanged = false,
-            const bool internalNativeSpatialResize = false) {
+            const bool internalNativeSpatialResize = false,
+            const bool liveBackendChangeAvailable = false,
+            const LiveProcessChoices live = {}) {
         ls::GameConf applied = next;
         bool swapchainRecreationDeferred = false;
         bool processRestartDeferred = false;
+        bool swapchainContractChanged = false;
+        // This context owns no frame-generation resources. Its saved choices
+        // cost nothing now and are read when the next swapchain is created.
+        const bool frameGenerationDormant = live.frameGenerationProvisioning &&
+            !current.frame_generation_provisioned;
+
+        // With another backend available in this process, a model or Ultra
+        // Performance change replaces the private context like Flow Scale. The
+        // running choice stays applied until that replacement commits.
+        const bool backendChangeable =
+            liveBackendChangeAvailable && frameGenerationResourcesAvailable;
+        const bool modelChanged =
+            !ls::sameFrameGenerationModelChoice(current, next);
+        const bool gpuChanged = current.gpu != next.gpu;
+        const bool ultraPerformanceChanged =
+            current.ultra_performance != next.ultra_performance;
+        const bool ultraPerformanceLive = ultraPerformanceChanged &&
+            (backendChangeable || frameGenerationDormant) &&
+            ultraPerformanceChangeKeepsScaler(
+                current, next, current.scaling_enabled);
+        const bool liveBackendChanged = backendChangeable && (modelChanged ||
+            gpuChanged || live.backendInputsChanged || ultraPerformanceLive);
 
         // GPU, Frame Generation provisioning, Ultra Performance, and Scaling
         // Engine participate in
         // process-wide backend or Vulkan-layer construction. A natural
         // application swapchain recreation reuses those process owners and
         // therefore cannot satisfy any of these changes.
-        if (!ls::sameFrameGenerationModelChoice(current, next)) {
+        if (modelChanged && !frameGenerationDormant) {
             applied.frame_generation_model = current.frame_generation_model;
             applied.lsfg_model = current.lsfg_model;
-            processRestartDeferred = true;
+            processRestartDeferred |= !backendChangeable;
         }
-        if (current.gpu != next.gpu) {
+        if (gpuChanged && !frameGenerationDormant) {
             applied.gpu = current.gpu;
-            processRestartDeferred = true;
+            processRestartDeferred |= !backendChangeable;
         }
         if (current.frame_generation_provisioned !=
                 next.frame_generation_provisioned) {
             applied.frame_generation_provisioned =
                 current.frame_generation_provisioned;
-            processRestartDeferred = true;
+            if (live.frameGenerationProvisioning &&
+                    next.frame_generation_provisioned) {
+                swapchainContractChanged = true;
+                swapchainRecreationDeferred = true;
+            } else {
+                processRestartDeferred = true;
+            }
         }
-        if (current.ultra_performance != next.ultra_performance) {
+        if (ultraPerformanceChanged &&
+                !(frameGenerationDormant && ultraPerformanceLive)) {
             applied.ultra_performance = current.ultra_performance;
             applied.flow_scale = current.flow_scale;
             applied.performance_mode = current.performance_mode;
-            processRestartDeferred = true;
+            if (ultraPerformanceLive)
+                applied.mako_fg_mode = current.mako_fg_mode;
+            processRestartDeferred |= !ultraPerformanceLive;
         }
         if (current.scaling_enabled != next.scaling_enabled) {
             applied.scaling_enabled = current.scaling_enabled;
-            processRestartDeferred = true;
+            if (live.scaling)
+                swapchainRecreationDeferred = true;
+            else
+                processRestartDeferred = true;
+        }
+        // Without frame generation neither choice shapes this swapchain.
+        if (live.swapchainContract && current.frame_generation_provisioned) {
+            bool changed = retainStartupSwapchainImagePolicy(
+                applied, swapchainImagePolicy(current));
+            if (current.mailbox_presentation_compatibility !=
+                    next.mailbox_presentation_compatibility) {
+                applied.mailbox_presentation_compatibility =
+                    current.mailbox_presentation_compatibility;
+                changed = true;
+            }
+            swapchainContractChanged |= changed;
+            swapchainRecreationDeferred |= changed;
         }
 
-        const bool frameGenerationBackendChanged = hdrFrameGenerationPrecisionChanged ||
-            (current.ultra_performance == next.ultra_performance && (
+        const bool frameGenerationBackendChanged = liveBackendChanged ||
+            hdrFrameGenerationPrecisionChanged ||
+            (!frameGenerationDormant && current.ultra_performance == next.ultra_performance && (
             ls::effectiveFlowScale(current) != ls::effectiveFlowScale(applied) ||
             ls::effectivePerformanceMode(current) !=
                 ls::effectivePerformanceMode(applied) ||
@@ -1208,7 +1321,7 @@ namespace mako::layer {
         const bool scalerSettingsChanged = scalingMethodChanged ||
             scalingFactorChanged || scalingSupersamplingChanged ||
             scalingSharpnessChanged || scalingAntiAliasingChanged ||
-            hdrPrecisionChanged;
+            hdrPrecisionChanged || live.spatialInputsChanged;
         const bool spatialScalingResourcesChanged =
             // The internal Native output resize owns only precision. Saved
             // scaler choices remain dormant while the Scaling toggle is off.
@@ -1263,23 +1376,25 @@ namespace mako::layer {
             }
             if (hdrPrecisionChanged)
                 applied.hdr_quality = current.hdr_quality;
-            swapchainRecreationDeferred = !spatialScalingLiveRebuild;
+            swapchainRecreationDeferred |= !spatialScalingLiveRebuild;
         }
-        if (ls::effectiveFlowScale(current) !=
+        if (!frameGenerationDormant && ls::effectiveFlowScale(current) !=
                 ls::effectiveFlowScale(applied)) {
             applied.flow_scale = current.flow_scale;
             swapchainRecreationDeferred |= !frameGenerationPrivateRebuild;
         }
-        if (ls::effectiveMakoFgMode(current) !=
+        if (!frameGenerationDormant && ls::effectiveMakoFgMode(current) !=
                 ls::effectiveMakoFgMode(applied)) {
             applied.mako_fg_mode = current.mako_fg_mode;
             swapchainRecreationDeferred |= !frameGenerationPrivateRebuild;
         }
-        if (ls::effectivePerformanceMode(current) !=
+        if (!frameGenerationDormant && ls::effectivePerformanceMode(current) !=
                 ls::effectivePerformanceMode(applied)) {
             applied.performance_mode = current.performance_mode;
             swapchainRecreationDeferred |= !frameGenerationPrivateRebuild;
         }
+        if (liveBackendChanged)
+            swapchainRecreationDeferred |= !frameGenerationPrivateRebuild;
         if (hdrFrameGenerationPrecisionChanged) {
             applied.hdr_quality = current.hdr_quality;
             swapchainRecreationDeferred |= !frameGenerationPrivateRebuild;
@@ -1303,7 +1418,9 @@ namespace mako::layer {
             swapchainRecreationDeferred |= !frameGenerationPrivateRebuild;
         }
 
-        if (!current.frame_generation_enabled &&
+        if (frameGenerationDormant)
+            applied.frame_generation_enabled = false;
+        else if (!current.frame_generation_enabled &&
                 next.frame_generation_enabled &&
                 !frameGenerationResourcesAvailable) {
             applied.frame_generation_enabled = false;
@@ -1401,6 +1518,7 @@ namespace mako::layer {
                 .swapchainRecreationDeferred =
                     swapchainRecreationDeferred,
                 .processRestartDeferred = processRestartDeferred,
+                .swapchainContractChanged = swapchainContractChanged,
             },
         };
     }

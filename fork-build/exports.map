@@ -1,0 +1,8 @@
+{
+  global:
+    makoSpatialScalingLookupFixedContrac*;
+    vkGetDeviceProcAddr;
+    vkGetInstanceProcAddr;
+    vkNegotiateLoaderLayerInterfaceVersion;
+  local: *;
+};

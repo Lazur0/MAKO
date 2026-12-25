@@ -485,6 +485,47 @@ def merge_vkbasalt_config_content(
             merged_lines.append(f"{key} = {value}")
     return "\n".join(merged_lines) + "\n"
 
+
+_VKBASALT_SUSPENDED_MARKER = "# makoSuspendedEffects:"
+
+
+def suspend_vkbasalt_content(content: str) -> str:
+    """Turn every effect off for a running game, keeping the chain beside it."""
+    content = resume_vkbasalt_content(content)
+    lines: list[str] = []
+    suspended = False
+    for line in content.splitlines():
+        assignment = _assignment_parts(line)
+        if assignment is not None and assignment[1] == "effects":
+            lines.append(_VKBASALT_SUSPENDED_MARKER + line)
+            line = "effects = none"
+            suspended = True
+        lines.append(line)
+    if not suspended:
+        lines.extend([_VKBASALT_SUSPENDED_MARKER, "effects = none"])
+    return "\n".join(lines) + "\n"
+
+
+def resume_vkbasalt_content(content: str) -> str:
+    """Restore a suspended chain unless the file was edited by hand since."""
+    if _VKBASALT_SUSPENDED_MARKER not in content:
+        return content
+    lines: list[str] = []
+    original: str | None = None
+    for line in content.splitlines():
+        if line.startswith(_VKBASALT_SUSPENDED_MARKER):
+            original = line[len(_VKBASALT_SUSPENDED_MARKER):]
+            continue
+        if original is not None:
+            if line == "effects = none":
+                line = original
+            original = None
+            if not line:
+                continue
+        lines.append(line)
+    return "\n".join(lines) + "\n" if lines else ""
+
+
 def reload_vkbasalt_content(content: str) -> str:
     """Advance the dependency's explicit reload generation without changing effects."""
     generation = 0

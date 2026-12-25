@@ -21,7 +21,12 @@ beforeEach(() => {
     tested: null,
     branch_advice: null,
   });
-  checkScalingModel.mockResolvedValue({ compatible: true, reason: null, tested: null, branch_advice: null });
+  checkScalingModel.mockResolvedValue({
+    compatible: true,
+    reason: null,
+    tested: null,
+    branch_advice: null,
+  });
 });
 afterEach(() => {
   cleanup();
@@ -57,7 +62,12 @@ test("checks a saved LS1 selection without writing it and refreshes after DLL up
     saved.scaling_sharpness,
     false,
   );
-  checkScalingModel.mockResolvedValue({ compatible: true, reason: null, tested: null, branch_advice: null });
+  checkScalingModel.mockResolvedValue({
+    compatible: true,
+    reason: null,
+    tested: null,
+    branch_advice: null,
+  });
   await act(() => vi.advanceTimersByTimeAsync(30000));
   expect(result.current.ls1?.compatible).toBe(true);
   expect(saved).toEqual(original);
@@ -317,7 +327,10 @@ test("probes the selected LSFG model and names only LSFG 4.0", async () => {
   );
   await settle();
   // LSFG 3.1 keeps the two-argument call an older backend accepts.
-  expect(checkFrameGenerationModel).toHaveBeenLastCalledWith(config().dll, true);
+  expect(checkFrameGenerationModel).toHaveBeenLastCalledWith(
+    config().dll,
+    true,
+  );
   checkFrameGenerationModel.mockResolvedValue({
     compatible: false,
     reason: "lsfg-4.0-unavailable",
@@ -347,14 +360,20 @@ test("probes the selected LSFG model and names only LSFG 4.0", async () => {
     "lsfg-4.0",
   );
   // MAKO FG keeps the saved LSFG 4.0 choice without probing it.
-  rerender({ ...lsfg, lsfg_model: "lsfg-4.0", frame_generation_model: "mako-fg" });
+  rerender({
+    ...lsfg,
+    lsfg_model: "lsfg-4.0",
+    frame_generation_model: "mako-fg",
+  });
   await settle();
   expect(result.current.lsfg).toBeNull();
   expect(checkFrameGenerationModel).toHaveBeenCalledTimes(3);
 });
 
 test("an older backend that rejects the LSFG model leaves LSFG 4.0 unverified", async () => {
-  checkFrameGenerationModel.mockRejectedValue(new Error("takes 3 positional arguments"));
+  checkFrameGenerationModel.mockRejectedValue(
+    new Error("takes 3 positional arguments"),
+  );
   const { result } = renderHook(() =>
     useModelStatus(
       {

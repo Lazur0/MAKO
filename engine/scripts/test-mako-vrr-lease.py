@@ -427,6 +427,30 @@ class VrrLeaseTests(unittest.TestCase):
             self.assertFalse(module.write_composite_force(True, False))
             run.assert_not_called()
 
+    def test_composition_follows_the_running_profile(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            settings = root / module.WRAPPER_SETTINGS_NAME
+            records = [module.Publisher(7, 11, "follow-steam", "game")]
+
+            def save(value: object) -> None:
+                settings.write_text(json.dumps({"profiles": {"game": {
+                    "zink_gamescope_composition": value}}}))
+
+            with patch.object(module, "publishers", side_effect=lambda _: records):
+                observed = {(7, 11)}
+                self.assertTrue(module.composition_choice(root, observed, True))
+                save(False)
+                self.assertFalse(module.composition_choice(root, observed, True))
+                save(True)
+                self.assertTrue(module.composition_choice(root, observed, False))
+                save("no")
+                self.assertTrue(module.composition_choice(root, observed, True))
+                save(False)
+                self.assertTrue(module.composition_choice(root, set(), True))
+                records.append(module.Publisher(7, 12, "follow-steam", "other"))
+                self.assertTrue(module.composition_choice(root, {(7, 11), (7, 12)}, True))
+
     def test_composite_lease_holds_for_the_game_and_restores_scanout(self):
         state = {"value": False}
         clock = {"now": 0.0}

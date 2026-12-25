@@ -112,7 +112,7 @@ bool layer::context_ModifySwapchainCreateInfo(const ls::GameConf& profile,
 Swapchain::Swapchain(const vk::Vulkan& vk, backend::Instance* backend,
             ls::GameConf profile, SwapchainInfo info,
             const std::optional<std::filesystem::path> scalingShaderDll,
-            const bool fp16Requested,
+            PrivateResourceInputs inputs,
             const std::optional<bool> gamescopeHdrActive,
             const bool gamescopeDetected,
             const bool hdrExposureDisabled,
@@ -132,7 +132,8 @@ Swapchain::Swapchain(const vk::Vulkan& vk, backend::Instance* backend,
         )),
         hdrExposureDisabled(hdrExposureDisabled),
         scalingShaderDll(scalingShaderDll),
-        fp16Requested(fp16Requested),
+        fp16Requested(inputs.fp16),
+        backendInputs(std::move(inputs)),
         profile(std::move(profile)), info(std::move(info)) {
     if (this->info.gamescopeDisplayTiming) {
         this->wsiPresentTimingQuery = reinterpret_cast<
@@ -638,7 +639,7 @@ Swapchain::Swapchain(const vk::Vulkan& vk, backend::Instance* backend,
                 this->profile.dynamic_cadence_recovery) {
             std::cerr << "MAKO Renderer: Dynamic Cadence Recovery is unavailable "
                          "for Fixed mode without a supported Gamescope refresh "
-                         "signal and 2x-5x multiplier; exact Fixed policy retained\n";
+                         "signal and 2x-6x multiplier; exact Fixed policy retained\n";
         }
     } catch (const std::exception& e) {
         // Swapchain creation belongs to the game. A failure in MAKO's optional

@@ -194,6 +194,29 @@ class ConfigurationService(BaseService):
         write_managed_text_atomically(
             self.selected_shader_config_path, content or "effects = none\n", 0o644, self.log,
         )
+        self._suspend_disabled_shader_configs(metadata)
+
+    def _suspend_disabled_shader_configs(
+            self, metadata: Optional[profile_storage.ProfileMetadata] = None,
+    ) -> None:
+        """Let a game launched with shaders follow its profile's switch live.
+
+        vkBasalt reloads its launch-time file, so a switched-off profile keeps
+        that file with no active effect. Default's file is the user's global
+        vkBasalt configuration and is never changed for this.
+        """
+        for name, settings in self._read_wrapper_profile_settings().items():
+            if name == DEFAULT_PROFILE_NAME or profile_storage.uses_vkbasalt(settings):
+                continue
+            path = self._vkbasalt_config_path(name, metadata)
+            if not path.is_file() or self._is_default_shader_alias(path):
+                continue
+            write_managed_text_atomically(
+                path,
+                profile_storage.suspend_vkbasalt_content(path.read_text(encoding="utf-8")),
+                0o644,
+                self.log,
+            )
 
     def _write_vkbasalt_profile_configs(
             self,
@@ -236,7 +259,9 @@ class ConfigurationService(BaseService):
                 exist_ok=True,
             )
             existing_content = (
-                config_path.read_text(encoding="utf-8")
+                profile_storage.resume_vkbasalt_content(
+                    config_path.read_text(encoding="utf-8")
+                )
                 if config_path.is_file()
                 else ""
             )
@@ -645,7 +670,9 @@ class ConfigurationService(BaseService):
 
     def _profile_shader_content(self, profile_name: str, metadata: profile_storage.ProfileMetadata | None = None) -> str:
         path = self._vkbasalt_config_path(profile_name, metadata)
-        return path.read_text(encoding="utf-8") if path.is_file() else ""
+        if not path.is_file():
+            return ""
+        return profile_storage.resume_vkbasalt_content(path.read_text(encoding="utf-8"))
 
     def delete_profile_shaders(self, profile_name: str, shader_ids: list[str]) -> ConfigurationResponse:
         """Delete selected custom registrations without deleting external FX files."""
@@ -1269,7 +1296,68 @@ class ConfigurationService(BaseService):
                 profile_name=None,
                 profile=None,
             )
+        return self._store_game_profile(
+            normalized_app_id, friendly_name, source_profile, processes
+        )
 
+    def create_game_profile(
+            self,
+            app_id: str,
+            display_name: str,
+            source_profile: str = None,
+    ) -> ProfileResponse:
+        """Create a profile for one Steam app or shortcut that is not running.
+
+        The launch wrapper and the running-game check both select it by Steam
+        app ID, so it needs no process name yet; capture_game_profile() adds
+        the detected ones once the game runs. An existing profile for the app
+        is returned unchanged.
+        """
+        normalized_app_id = str(app_id).strip()
+        friendly_name = str(display_name).strip()
+        if (
+                not re.fullmatch(r"[0-9]+", normalized_app_id)
+                or int(normalized_app_id) == 0
+                or not friendly_name
+        ):
+            return self._error_response(
+                ProfileResponse,
+                "The game identity is incomplete",
+                profile_name=None,
+                profile=None,
+            )
+        try:
+            profile_data = self._get_profile_data()
+            self.migrate_profile_metadata_if_needed()
+            metadata = self._read_profile_metadata(profile_data)
+            existing = next((
+                item for item in self._profile_details(profile_data, metadata)
+                if item["steam_app_id"] == normalized_app_id
+            ), None)
+        except (OSError, ValueError, TypeError, json.JSONDecodeError) as error:
+            self.log.error("Error creating game profile: %s", error)
+            return self._error_response(
+                ProfileResponse, str(error), profile_name=None, profile=None
+            )
+        if existing is not None:
+            return self._success_response(
+                ProfileResponse,
+                f"Profile for '{friendly_name}' already exists",
+                profile_name=existing["profile_name"],
+                profile=existing,
+            )
+        return self._store_game_profile(
+            normalized_app_id, friendly_name, source_profile, []
+        )
+
+    def _store_game_profile(
+            self,
+            normalized_app_id: str,
+            friendly_name: str,
+            source_profile: Optional[str],
+            processes: list[str],
+    ) -> ProfileResponse:
+        """Create or refresh the profile bound to one Steam app ID."""
         try:
             profile_data = self._get_profile_data()
             self.migrate_profile_metadata_if_needed()
@@ -1391,7 +1479,7 @@ class ConfigurationService(BaseService):
                 profile=detail,
             )
         except (OSError, IOError, ValueError, TypeError, json.JSONDecodeError) as error:
-            self.log.error("Error capturing game profile: %s", error)
+            self.log.error("Error saving game profile: %s", error)
             return self._error_response(
                 ProfileResponse,
                 str(error),

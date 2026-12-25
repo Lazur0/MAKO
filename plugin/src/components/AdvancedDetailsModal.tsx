@@ -81,16 +81,16 @@ export function AdvancedDetailsModal({
     overflowWrap: "anywhere",
     wordBreak: "break-word",
     userSelect: "text",
-    border: "1px solid rgba(77, 170, 190, 0.18)",
+    border: "1px solid rgba(255, 255, 255, 0.1)",
     borderRadius: "4px",
     background: "rgba(0, 10, 18, 0.3)",
-    color: "#edf8fb",
+    color: "#ffffff",
     fontSize: "13px",
     lineHeight: 1.4,
   };
   const labelStyle: CSSProperties = {
     marginBottom: "4px",
-    color: "#a9c4cb",
+    color: "#8b929a",
     fontSize: "11px",
     fontWeight: 600,
     textTransform: "uppercase",
@@ -223,7 +223,7 @@ export function AdvancedDetailsModal({
             </div>
             <DialogControlsSection>
               <PanelSectionRow>
-                <div className="Mako_BrandButton">
+                <div>
                   <ButtonItem layout="below" onClick={closeModal}>
                     {t("ADVANCED_DETAILS_CLOSE", "Close")}
                   </ButtonItem>

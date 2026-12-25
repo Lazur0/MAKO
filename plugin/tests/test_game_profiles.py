@@ -1107,6 +1107,38 @@ class GameProfileTests(unittest.TestCase):
             self.assertFalse(exited["game_running"], exited)
             self.assertEqual(exited["profile_name"], "mako")
 
+    def test_create_makes_a_profile_before_the_game_runs(self):
+        with patch.object(self.service, "update_mako_script_from_profile_data"):
+            created = self.service.create_game_profile("12345", "Cool Game")
+            again = self.service.create_game_profile("12345", "Renamed Game")
+
+        self.assertTrue(created["success"], created.get("error"))
+        self.assertEqual(again["profile_name"], created["profile_name"])
+        details = {
+            profile["steam_app_id"]: profile
+            for profile in self.service.get_profiles()["profile_details"]
+        }
+        self.assertEqual(details["12345"]["display_name"], "Cool Game")
+        self.assertEqual(details["12345"]["processes"], [])
+
+        # The first capture while the game runs completes the same profile.
+        with patch.object(
+            configuration_module,
+            "detect_processes_for_steam_app",
+            return_value=["CoolGame.exe"],
+        ), patch.object(self.service, "update_mako_script_from_profile_data"):
+            captured = self.service.capture_game_profile("12345", "Cool Game")
+        self.assertTrue(captured["success"], captured.get("error"))
+        self.assertEqual(captured["profile_name"], created["profile_name"])
+        self.assertEqual(captured["profile"]["processes"], ["CoolGame.exe"])
+
+    def test_create_rejects_an_invalid_app_id(self):
+        for app_id in ("", "0", "abc", None):
+            with self.subTest(app_id=app_id):
+                result = self.service.create_game_profile(app_id, "Game")
+                self.assertFalse(result["success"])
+        self.assertEqual(self.service.get_profiles()["profiles"], ["mako"])
+
     def test_capture_creates_then_updates_one_profile_for_the_same_app(self):
         previous = configuration_module.detect_processes_for_steam_app
         detected_processes = ["CoolGame.exe"]
@@ -1604,7 +1636,7 @@ class GameProfileTests(unittest.TestCase):
         # inherited composition request cannot override the profile.
         self.assertEqual(scanout["ZINK"], "zink")
         self.assertEqual(scanout["RADV"], "nodisplaydcc")
-        self.assertEqual(scanout["COMPOSITE"], "")
+        self.assertEqual(scanout["COMPOSITE"], "0")
         self.assertFalse(
             self.service._read_wrapper_profile_settings()["cool-game"][
                 "zink_gamescope_composition"

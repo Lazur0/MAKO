@@ -260,7 +260,7 @@ def get_script_generation_logic():
             if config.get("zink_gamescope_composition", True):
                 lines.append("export MAKO_GAMESCOPE_COMPOSITE_FORCE=1")
             else:
-                lines.append("unset MAKO_GAMESCOPE_COMPOSITE_FORCE")
+                lines.append("export MAKO_GAMESCOPE_COMPOSITE_FORCE=0")
         if config.get("force_alsa_audio", False):
             lines.extend([
                 "export SDL_AUDIODRIVER=alsa",

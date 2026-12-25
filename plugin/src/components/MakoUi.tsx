@@ -1,14 +1,17 @@
 import { MakoInfo } from "./MakoInfo";
 import {
+  DialogButton,
   Focusable,
   PanelSectionRow,
   Spinner,
   type GamepadButton,
   type NavEntryPositionPreferences,
 } from "@decky/ui";
-import { createContext, useContext } from "react";
+import { useEffect, useRef } from "react";
 import type { ComponentProps, CSSProperties, ReactNode, Ref } from "react";
+import { FaArrowLeft } from "react-icons/fa";
 import { FiAlertTriangle, FiInfo, FiLink } from "react-icons/fi";
+import t from "../i18n/i18n";
 
 interface MakoSectionHeaderProps {
   children: ReactNode;
@@ -77,28 +80,22 @@ export function MakoFocusable(props: MakoFocusableProps) {
   return <Focusable {...(props as ComponentProps<typeof Focusable>)} />;
 }
 
-export const makoPanelDivider = "1px solid rgba(77, 170, 190, 0.2)";
-export const makoAccentColor = "#83bff0";
-export const makoSectionGap = "26px";
+// Steam draws its own buttons, fields and focus; these cover only what it has no control for.
+export const makoPanelDivider = "1px solid rgba(255, 255, 255, 0.1)";
+export const makoAccentColor = "#1a9fff";
+export const makoSectionGap = "16px";
 export const makoSectionTailGap = "12px";
 
 export const makoPanelStyle: CSSProperties = {
   overflow: "hidden",
-  border: "1px solid rgba(77, 170, 190, 0.28)",
-  borderRadius: "8px",
-  background:
-    "linear-gradient(135deg, rgba(7, 31, 49, 0.68), rgba(8, 55, 68, 0.38))",
-  boxShadow:
-    "inset 0 1px 0 rgba(255, 255, 255, 0.035), 0 2px 6px rgba(0, 0, 0, 0.18)",
 };
 
 export const makoPanelSectionHeaderStyle: CSSProperties = {
-  padding: "12px 14px 9px",
-  color: "#edf8fb",
+  padding: "12px 0 9px",
+  color: "#ffffff",
   fontSize: "14px",
   fontWeight: 600,
   lineHeight: 1.25,
-  letterSpacing: "0.15px",
 };
 
 export function MakoSectionTail({ children }: MakoSectionTailProps) {
@@ -117,22 +114,21 @@ export function MakoSectionTail({ children }: MakoSectionTailProps) {
 }
 
 export const makoPanelItemStyle: CSSProperties = {
-  padding: "12px 14px",
+  padding: "12px 0",
   borderTop: makoPanelDivider,
 };
 
 /** Used only by interactive list rows in the launch-option and Flatpak dialogs. */
 export const makoModalListFocusCss = `
   .Mako_ModalListRow:hover {
-    background-color: rgba(131, 191, 240, 0.16);
-    box-shadow: inset 0 0 0 1px rgba(131, 191, 240, 0.4);
-  }
+    background-color: rgba(255, 255, 255, 0.06);
+      }
 
   .Mako_ModalListRow:focus-within,
   .Mako_ModalListRow:has(.gpfocus),
   .Mako_ModalListRow:has(.gpfocuswithin) {
-    background-color: rgba(131, 191, 240, 0.24);
-    box-shadow: inset 0 0 0 2px #83bff0;
+    background-color: rgba(255, 255, 255, 0.12);
+    box-shadow: inset 0 0 0 2px #ffffff;
   }
 `;
 
@@ -175,10 +171,9 @@ export function MakoExperimentalBadge({ label }: { label: string }) {
         alignItems: "center",
         alignSelf: "flex-start",
         padding: "1px 5px",
-        border: "1px solid rgba(244, 162, 89, 0.5)",
+        border: "1px solid rgba(255, 255, 255, 0.3)",
         borderRadius: "999px",
-        background: "rgba(104, 59, 19, 0.42)",
-        color: "#f7d9b4",
+        color: "#b8bcbf",
         fontSize: "0.62em",
         fontWeight: 600,
         lineHeight: 1.35,
@@ -238,18 +233,7 @@ export function MakoInlineTip({
         alignItems: "flex-start",
         gap: "6px",
         marginTop: "7px",
-        padding: "6px 8px",
-        border: isWarning
-          ? "1px solid rgba(244, 162, 89, 0.34)"
-          : "1px solid rgba(91, 163, 209, 0.24)",
-        borderLeft: isWarning
-          ? "2px solid rgba(244, 162, 89, 0.86)"
-          : "2px solid rgba(131, 191, 240, 0.78)",
-        borderRadius: "5px",
-        background: isWarning
-          ? "linear-gradient(90deg, rgba(104, 59, 19, 0.5), rgba(69, 37, 12, 0.2))"
-          : "linear-gradient(90deg, rgba(24, 67, 94, 0.42), rgba(8, 39, 56, 0.18))",
-        color: isWarning ? "#f7d9b4" : "#c8dce8",
+        color: isWarning ? "#f7d9b4" : "#8b929a",
         fontSize: "10px",
         fontWeight: 450,
         lineHeight: 1.35,
@@ -289,7 +273,7 @@ export function MakoSettingRelationship({ children }: { children: ReactNode }) {
         alignItems: "flex-start",
         gap: "5px",
         marginTop: "5px",
-        color: "#93adb7",
+        color: "#8b929a",
         fontSize: "9.5px",
         fontWeight: 450,
         lineHeight: 1.35,
@@ -302,7 +286,7 @@ export function MakoSettingRelationship({ children }: { children: ReactNode }) {
         style={{
           flex: "0 0 10px",
           marginTop: "1px",
-          color: "rgba(131, 191, 240, 0.78)",
+          color: "#8b929a",
         }}
       />
       <span style={{ minWidth: 0 }}>{children}</span>
@@ -310,51 +294,9 @@ export function MakoSettingRelationship({ children }: { children: ReactNode }) {
   );
 }
 
-// Steam's Quick Access fields reach 16 px past their row on both sides, where their focus highlight is
-// drawn (`.PanelSectionRow > :first-child` sets --field-negative-horizontal-margin). A revealed band spans
-// exactly that width and keeps the rows' own layout, so nothing shifts, narrows or sticks out of it.
-const REVEALED_FIELD_MARGIN = "16px";
-// One bar per level: MAKO's blue for the first, the purple of generated frames for the second.
-const REVEALED_ACCENTS = ["rgba(131, 191, 240, 0.6)", "rgba(169, 139, 216, 0.75)"];
-const RevealedDepthContext = createContext(0);
-
-// Rows that another setting reveals are tinted, with a blue bar at the left edge. MakoRevealed inside
-// another marks the options a revealed row reveals in turn: a purple bar beside the blue one, and the
-// tints add up. The bars sit above Steam's focus highlight so they stay visible on the focused row.
+/** Rows that another setting reveals. They look like any other Steam row. */
 export function MakoRevealed({ children }: { children: ReactNode }) {
-  const depth = useContext(RevealedDepthContext) + 1;
-  return (
-    <RevealedDepthContext.Provider value={depth}>
-      <div
-        data-mako-revealed="true"
-        data-mako-revealed-depth={depth}
-        style={{
-          position: "relative",
-          background: "rgba(131, 191, 240, 0.06)",
-          marginLeft: `-${REVEALED_FIELD_MARGIN}`,
-          marginRight: `-${REVEALED_FIELD_MARGIN}`,
-          paddingLeft: REVEALED_FIELD_MARGIN,
-          paddingRight: REVEALED_FIELD_MARGIN,
-        }}
-      >
-        {children}
-        <div
-          aria-hidden="true"
-          data-mako-revealed-accent="true"
-          style={{
-            position: "absolute",
-            top: 0,
-            bottom: 0,
-            left: `${(depth - 1) * 6}px`,
-            width: "3px",
-            background: REVEALED_ACCENTS[Math.min(depth, REVEALED_ACCENTS.length) - 1],
-            pointerEvents: "none",
-            zIndex: 3,
-          }}
-        />
-      </div>
-    </RevealedDepthContext.Provider>
-  );
+  return <div data-mako-revealed="true">{children}</div>;
 }
 
 export function MakoReleaseIdentity({
@@ -380,7 +322,7 @@ export function MakoReleaseIdentity({
           margin: "-2px 0 8px",
           padding: "2px 4px 4px",
           opacity: 0.5,
-          color: "#a8bdc2",
+          color: "#8b929a",
           fontSize: "10px",
           fontWeight: 600,
           lineHeight: 1.2,
@@ -411,18 +353,16 @@ export function MakoSectionHeader({
           boxSizing: "border-box",
           marginTop: topMargin,
           marginBottom: "6px",
-          color: "#edf8fb",
+          color: "#ffffff",
           fontSize: "14px",
-          fontWeight: "600",
+          fontWeight: "bold",
           lineHeight: "1.25",
-          letterSpacing: "0.15px",
         }}
       >
         <div
           style={{
-            paddingBottom: "8px",
-            textAlign: "center",
-            borderBottom: "4px solid #553878",
+            paddingBottom: "3px",
+            borderBottom: "1px solid rgba(255, 255, 255, 0.2)",
           }}
         >
           {children}
@@ -432,7 +372,7 @@ export function MakoSectionHeader({
             data-mako-info="true"
             style={{
               marginTop: "8px",
-              color: "#aebfc5",
+              color: "#8b929a",
               fontSize: "11px",
               fontWeight: "400",
               lineHeight: "1.35",
@@ -442,6 +382,62 @@ export function MakoSectionHeader({
             {description}
           </MakoInfo>
         )}
+      </div>
+    </PanelSectionRow>
+  );
+}
+
+/** The name of an opened page, with a way back beside it. */
+export function MakoPageHeader({
+  title,
+  onBack,
+}: {
+  title: ReactNode;
+  onBack: () => void;
+}) {
+  const header = useRef<HTMLDivElement>(null);
+  // The control that opened the page is gone, so start from its top.
+  useEffect(() => {
+    const frame = requestAnimationFrame(() =>
+      header.current?.querySelector<HTMLElement>("button")?.focus(),
+    );
+    return () => cancelAnimationFrame(frame);
+  }, []);
+  return (
+    <PanelSectionRow>
+      <div
+        ref={header}
+        style={{ display: "flex", alignItems: "center", width: "100%" }}
+      >
+        <DialogButton
+          aria-label={t("GAMES_BACK", "Back")}
+          onClick={onBack}
+          style={{
+            flex: "none",
+            width: "48px",
+            minWidth: "48px",
+            height: "24px",
+            minHeight: "24px",
+            padding: 0,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          <FaArrowLeft />
+        </DialogButton>
+        <div
+          style={{
+            flex: 1,
+            minWidth: 0,
+            marginLeft: "8px",
+            overflow: "hidden",
+            textOverflow: "ellipsis",
+            whiteSpace: "nowrap",
+          }}
+        >
+          {title}
+        </div>
       </div>
     </PanelSectionRow>
   );
@@ -474,97 +470,5 @@ export function MakoCompactSpinner({ size = 18 }: { size?: number }) {
         }}
       />
     </span>
-  );
-}
-
-export function makoDialogButtonStyle(
-  isFocused: boolean,
-  variant: "normal" | "danger" = "normal",
-): CSSProperties {
-  const danger = variant === "danger";
-  const focusColor = danger ? "#e36a79" : "#52d5e8";
-  return {
-    color: danger ? "#fff0f5" : "#eefbfe",
-    background: danger
-      ? "linear-gradient(135deg, #3b1725 0%, #64253a 58%, #7d3048 100%)"
-      : "linear-gradient(135deg, #071f31 0%, #0a4358 58%, #0b5967 100%)",
-    border: danger
-      ? "1px solid rgba(183, 82, 118, 0.62)"
-      : "1px solid rgba(65, 158, 178, 0.62)",
-    borderRadius: "4px",
-    outline: isFocused ? `2px solid ${focusColor}` : "none",
-    outlineOffset: "2px",
-    boxShadow: isFocused
-      ? danger
-        ? "0 0 0 3px rgba(227, 106, 121, 0.2), 0 0 10px rgba(166, 48, 72, 0.34)"
-        : "0 0 0 3px rgba(82, 213, 232, 0.2), 0 0 10px rgba(43, 142, 163, 0.32)"
-      : "inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 2px 5px rgba(0, 0, 0, 0.22)",
-    transition: "background 120ms ease, box-shadow 120ms ease",
-  };
-}
-
-export function MakoButtonTheme() {
-  return (
-    <style>{`
-      .Mako_DialogButton:not(.disabled):not([disabled]):not([aria-disabled="true"]):hover,
-      .Mako_DialogButton button:hover:not(:disabled) {
-        background: linear-gradient(135deg, #092a40 0%, #0b5067 58%, #0d6875 100%) !important;
-        border-color: rgba(79, 188, 209, 0.78) !important;
-        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 0 9px rgba(39, 150, 171, 0.26) !important;
-      }
-
-      .Mako_DialogButton--danger:not(.disabled):not([disabled]):not([aria-disabled="true"]):hover,
-      .Mako_DialogButton--danger button:hover:not(:disabled) {
-        background: linear-gradient(135deg, #481b2c 0%, #732a43 58%, #913852 100%) !important;
-        border-color: rgba(208, 102, 139, 0.78) !important;
-        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 0 9px rgba(170, 57, 98, 0.24) !important;
-      }
-
-      .Mako_BrandButton button {
-        color: #eefbfe !important;
-        background: linear-gradient(135deg, #071f31 0%, #0a4358 58%, #0b5967 100%) !important;
-        border: 1px solid rgba(65, 158, 178, 0.62) !important;
-        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 2px 5px rgba(0, 0, 0, 0.22) !important;
-        text-shadow: 0 1px 2px rgba(0, 13, 23, 0.72);
-        transition: background 120ms ease, box-shadow 120ms ease, filter 120ms ease;
-      }
-
-      .Mako_BrandButton button:hover:not(:disabled) {
-        background: linear-gradient(135deg, #092a40 0%, #0b5067 58%, #0d6875 100%) !important;
-        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 0 9px rgba(39, 150, 171, 0.26) !important;
-      }
-
-      .Mako_BrandButton button:focus,
-      .Mako_BrandButton button:focus-visible {
-        outline: 2px solid #52d5e8 !important;
-        outline-offset: 2px !important;
-        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 0 0 3px rgba(82, 213, 232, 0.2), 0 0 10px rgba(43, 142, 163, 0.32) !important;
-      }
-
-      .Mako_BrandButton button:disabled {
-        filter: saturate(0.4) brightness(0.68);
-      }
-
-      .Mako_BrandButton--compact button {
-        font-size: 13px !important;
-      }
-
-      .Mako_BrandButton--danger button {
-        background: linear-gradient(135deg, #3b1725 0%, #64253a 58%, #7d3048 100%) !important;
-        border-color: rgba(183, 82, 118, 0.62) !important;
-        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 2px 5px rgba(0, 0, 0, 0.24) !important;
-      }
-
-      .Mako_BrandButton--danger button:hover:not(:disabled) {
-        background: linear-gradient(135deg, #481b2c 0%, #732a43 58%, #913852 100%) !important;
-        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 0 9px rgba(170, 57, 98, 0.24) !important;
-      }
-
-      .Mako_BrandButton--danger button:focus,
-      .Mako_BrandButton--danger button:focus-visible {
-        outline: 2px solid #e36a79 !important;
-        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 0 0 3px rgba(227, 106, 121, 0.2), 0 0 10px rgba(166, 48, 72, 0.34) !important;
-      }
-    `}</style>
   );
 }

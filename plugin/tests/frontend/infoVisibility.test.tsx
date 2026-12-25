@@ -18,7 +18,7 @@ const panelNavigation = vi.hoisted(() => ({
 }));
 
 vi.mock("@decky/ui", () => ({
-  GamepadButton: { BUMPER_RIGHT: 6, BUMPER_LEFT: 5 },
+  GamepadButton: { OPTIONS: 4, BUMPER_RIGHT: 6, BUMPER_LEFT: 5 },
   gamepadDialogClasses: { FieldDescription: "Steam_FieldDescription" },
   Focusable: ({
     onButtonDown,
@@ -129,7 +129,10 @@ import { RuntimeStatusCard } from "../../src/components/RuntimeStatusCard";
 import { EMPTY_RUNTIME_SCALING_UI_STATE } from "../../src/utils/runtimeScalingUtils";
 import { FpsMultiplierControl } from "../../src/components/FpsMultiplierControl";
 import { ScalingControl } from "../../src/components/ScalingControl";
-import { ModelWarning, type ModelFamily } from "../../src/components/ModelWarning";
+import {
+  ModelWarning,
+  type ModelFamily,
+} from "../../src/components/ModelWarning";
 import { getDefaults } from "../../src/config/configSchema";
 import type { ModelFamilyWarning } from "../../src/hooks/useModelWarnings";
 import {
@@ -157,6 +160,8 @@ const modelWarning = (
 beforeEach(() => {
   window.SP_REACT = React;
   localStorage.clear();
+  // Help is hidden by default; these tests start with it shown.
+  localStorage.setItem("mako-tabs-info-hidden", "false");
   animationFrames.clear();
   vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
     animationFrames.set(++frameId, callback);
@@ -187,7 +192,7 @@ function flushAnimationFrames() {
   });
 }
 
-function pressButton(target: Element, button = 6, repeat = false) {
+function pressButton(target: Element, button = 4, repeat = false) {
   const event = new CustomEvent("vgp_onbuttondown", {
     bubbles: true,
     cancelable: true,
@@ -204,7 +209,7 @@ function isDisplayed(element: Element): boolean {
   );
 }
 
-test("R1 hides information without changing controls, repeats, or other buttons", () => {
+test("Y hides information without changing controls, repeats, or other buttons", () => {
   render(
     <InfoVisibility>
       <MakoReleaseIdentity version="3.2.1" codename="The Captain" />
@@ -281,7 +286,7 @@ test("R1 hides information without changing controls, repeats, or other buttons"
   expect(isDisplayed(hdrToggle)).toBe(true);
   expect(hdrToggle.checked).toBe(true);
   expect(document.activeElement).toBe(input);
-  pressButton(input, 6, true);
+  pressButton(input, 4, true);
   expect(
     screen
       .getByRole("button", { name: "Show info" })
@@ -343,7 +348,7 @@ test("clicking the ribbon persists the choice across reopening without changing 
   expect(screen.getByText("Experimental")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Hide info" }));
   expect(screen.queryByText("Experimental")).toBeNull();
-  expect(localStorage.getItem("mako-info-hidden")).toBe("true");
+  expect(localStorage.getItem("mako-tabs-info-hidden")).toBe("true");
   expect(localStorage.getItem("mako-profiles-collapsed")).toBe("true");
   unmount();
   render(
@@ -365,10 +370,10 @@ test("clicking the ribbon persists the choice across reopening without changing 
   expect(screen.queryByText("Experimental")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Show info" }));
   expect(isDisplayed(screen.getByText("Experimental"))).toBe(true);
-  expect(localStorage.getItem("mako-info-hidden")).toBe("false");
+  expect(localStorage.getItem("mako-tabs-info-hidden")).toBe("false");
 });
 
-test("R1 refocuses the selected control and anchors it after both hide and show reflow", () => {
+test("Y refocuses the selected control and anchors it after both hide and show reflow", () => {
   render(
     <div data-testid="scroller" style={{ overflowY: "auto" }}>
       <InfoVisibility>
@@ -1110,7 +1115,7 @@ test("a ribbon toggle keeps focus there without scrolling to the panel bottom", 
 });
 
 test.each(["support", "development"])(
-  "keeps support and installation actions reachable when R1 is pressed on %s",
+  "keeps support and installation actions reachable when Y is pressed on %s",
   async (source) => {
     render(
       <InfoVisibility>
@@ -1154,8 +1159,7 @@ test.each(["support", "development"])(
     const developmentButton = screen.getByRole("button", { name: "Details" });
     const warning = screen.getByRole("alert");
     fireEvent.click(developmentButton);
-    const focusedInfo =
-      source === "support" ? support : developmentButton;
+    const focusedInfo = source === "support" ? support : developmentButton;
     focusedInfo.focus();
     pressButton(focusedInfo);
     expect(document.activeElement).toBe(support);
@@ -1185,7 +1189,7 @@ test.each(["support", "development"])(
       "Support MAKO",
       "Update MAKO Renderer",
       "Copy Launch Option",
-      "R1Show info",
+      "YShow info",
     ]);
     expect(isDisplayed(screen.getByRole("alert"))).toBe(true);
     expect(
@@ -1202,7 +1206,7 @@ test.each(["support", "development"])(
 );
 
 test.each(["", " \n\t"])(
-  "blank installation status keeps useful labels through refreshes and R1 toggles (%j)",
+  "blank installation status keeps useful labels through refreshes and Y toggles (%j)",
   (blank) => {
     const panel = (
       ready: boolean,
@@ -1250,7 +1254,7 @@ test.each(["", " \n\t"])(
     expectVisible(installed[0], losslessMissing);
     rerender(panel(true));
     expectVisible(...installed);
-    expect(localStorage.getItem("mako-info-hidden")).toBe("true");
+    expect(localStorage.getItem("mako-tabs-info-hidden")).toBe("true");
     unmount();
 
     render(panel(true, blank, false));
@@ -1263,7 +1267,7 @@ test.each(["", " \n\t"])(
 );
 
 test("a newly missing DLL warning appears while info is hidden, alongside the support button", () => {
-  localStorage.setItem("mako-info-hidden", "true");
+  localStorage.setItem("mako-tabs-info-hidden", "true");
   const panel = (missing: boolean) => (
     <InfoVisibility>
       <ContentNotices
@@ -1290,9 +1294,13 @@ test("a newly missing DLL warning appears while info is hidden, alongside the su
   expect(screen.getAllByTestId("navigation-row")).toHaveLength(2);
   expect(screen.getAllByRole("button", { hidden: true })).toHaveLength(3);
   expect(isDisplayed(screen.getByRole("alert"))).toBe(true);
-  expect(isDisplayed(screen.getByRole("button", { name: "Support MAKO" }))).toBe(true);
+  expect(
+    isDisplayed(screen.getByRole("button", { name: "Support MAKO" })),
+  ).toBe(true);
   pressButton(screen.getByRole("button", { name: "Option" }));
-  expect(isDisplayed(screen.getByRole("button", { name: "Support MAKO" }))).toBe(true);
+  expect(
+    isDisplayed(screen.getByRole("button", { name: "Support MAKO" })),
+  ).toBe(true);
   expect(isDisplayed(screen.getByRole("alert"))).toBe(true);
 });
 
@@ -1335,7 +1343,7 @@ test.each([
 ])(
   "the $family missing-DLL warning stays readable when reopening with info hidden",
   ({ family, help, message }) => {
-    localStorage.setItem("mako-info-hidden", "true");
+    localStorage.setItem("mako-tabs-info-hidden", "true");
     render(modelPanel(family, modelWarning({ missing: true })));
     const warning = screen.getByRole("alert");
     expect(warning.textContent).toBe(message);
@@ -1347,7 +1355,11 @@ test.each([
     fireEvent.click(screen.getByRole("button", { name: "Show info" }));
     expect(isDisplayed(screen.getByText(help))).toBe(true);
     expect(isDisplayed(warning)).toBe(true);
-    pressButton(screen.getByRole("button", { name: /Frame Generation Model|Scaling Method/ }));
+    pressButton(
+      screen.getByRole("button", {
+        name: /Frame Generation Model|Scaling Method/,
+      }),
+    );
     expect(screen.getByRole("alert")).toBe(warning);
     expect(isDisplayed(warning)).toBe(true);
     expect(screen.queryByText(help)).toBeNull();
@@ -1355,7 +1367,7 @@ test.each([
 );
 
 test("a picker notice follows missing-DLL, unverified, and recovered states", () => {
-  localStorage.setItem("mako-info-hidden", "true");
+  localStorage.setItem("mako-tabs-info-hidden", "true");
   const panel = (warning: ModelFamilyWarning) =>
     modelPanel("frame-generation", warning);
   const { rerender } = render(panel(modelWarning()));
@@ -1386,14 +1398,15 @@ test.each([
   },
   {
     family: "scaling" as const,
-    incompatible: "LS1 failed the compatibility check; MAKO Scaler runs instead.",
+    incompatible:
+      "LS1 failed the compatibility check; MAKO Scaler runs instead.",
     untested:
       "LS1: this Lossless Scaling version is untested with MAKO and may show glitches.",
   },
 ])(
   "failed and untested $family models warn at their picker with the branch tip",
   ({ family, incompatible, untested }) => {
-    localStorage.setItem("mako-info-hidden", "true");
+    localStorage.setItem("mako-tabs-info-hidden", "true");
     const panel = (warning: ModelFamilyWarning) => modelPanel(family, warning);
     const { rerender } = render(
       panel(modelWarning({ incompatible: true, branchAdvice: "lsfg-vk" })),
@@ -1408,7 +1421,9 @@ test.each([
     // Already on the branch: the same warning without the tip.
     rerender(panel(modelWarning({ incompatible: true })));
     expect(screen.getByRole("alert").textContent).toBe(incompatible);
-    expect(screen.getByRole("alert").querySelector("[data-mako-branch-tip]")).toBeNull();
+    expect(
+      screen.getByRole("alert").querySelector("[data-mako-branch-tip]"),
+    ).toBeNull();
     rerender(panel(modelWarning({ untested: true, branchAdvice: "lsfg-vk" })));
     expect(screen.getByRole("alert").textContent).toContain(untested);
     expect(
@@ -1418,7 +1433,7 @@ test.each([
 );
 
 test("unavailable LSFG 4.0 warns at its picker with the default-branch tip", () => {
-  localStorage.setItem("mako-info-hidden", "true");
+  localStorage.setItem("mako-tabs-info-hidden", "true");
   const { rerender } = render(
     modelPanel(
       "frame-generation",

@@ -49,7 +49,6 @@ vi.mock("../../src/components/MakoUi", () => ({
   ),
   MakoSectionHeader: pass,
   MakoSectionTail: pass,
-  makoDialogButtonStyle: () => ({}),
   makoNavEntryMaintainY: 3,
 }));
 vi.mock("../../src/components/MakoInfo", () => ({ MakoInfo: pass }));

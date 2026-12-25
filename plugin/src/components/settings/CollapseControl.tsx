@@ -17,15 +17,7 @@ export function CollapseControl({
         style={{ marginTop: "2px", marginBottom: "4px" }}
       >
         <ButtonItem layout="below" bottomSeparator="none" onClick={onToggle}>
-          {collapsed ? (
-            <RiArrowDownSFill
-              style={{ transform: "translate(0, -13px)", fontSize: "1.5em" }}
-            />
-          ) : (
-            <RiArrowUpSFill
-              style={{ transform: "translate(0, -12px)", fontSize: "1.5em" }}
-            />
-          )}
+          {collapsed ? <RiArrowDownSFill /> : <RiArrowUpSFill />}
         </ButtonItem>
       </div>
     </PanelSectionRow>

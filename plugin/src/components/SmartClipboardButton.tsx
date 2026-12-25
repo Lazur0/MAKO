@@ -26,7 +26,6 @@ export function SmartClipboardButton({
   return (
     <PanelSectionRow>
       <div
-        className="Mako_BrandButton Mako_BrandButton--compact"
         style={{ marginTop }}
       >
         <ButtonItem

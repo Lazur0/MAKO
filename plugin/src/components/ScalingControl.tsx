@@ -3,12 +3,12 @@ import type { ModelFamilyWarning } from "../hooks/useModelWarnings";
 import { MakoInfo } from "./MakoInfo";
 import { ModelWarning } from "./ModelWarning";
 import {
-  Dropdown,
   Field,
   PanelSectionRow,
   SliderField,
   ToggleField,
 } from "@decky/ui";
+import { MakoDropdown } from "./MakoDropdown";
 import {
   SCALING_ANTI_ALIASING,
   SCALING_ENABLED,
@@ -47,6 +47,11 @@ export function ScalingControl({
   onConfigChange,
 }: ScalingControlProps) {
   const effectiveScalingMethod = resolveScalingMethod(config);
+  // One LS1 entry; its lighter variant is the Performance Mode switch.
+  const ls1Performance =
+    effectiveScalingMethod === SCALING_METHOD_LS1_PERFORMANCE;
+  const ls1Selected =
+    ls1Performance || effectiveScalingMethod === SCALING_METHOD_LS1;
   const scalerActive = effectiveScalingMethod !== SCALING_METHOD_NATIVE;
   const runningSurfaceUnsupported =
     runtimeActivationSupported === false ||
@@ -85,11 +90,7 @@ export function ScalingControl({
     },
     {
       data: SCALING_METHOD_LS1,
-      label: t("SCALING_METHOD_LS1", "LS1 Quality"),
-    },
-    {
-      data: SCALING_METHOD_LS1_PERFORMANCE,
-      label: t("SCALING_METHOD_LS1_PERFORMANCE", "LS1 Performance"),
+      label: "LS1",
     },
   ];
 
@@ -104,13 +105,13 @@ export function ScalingControl({
         <ToggleField
           label={
             <MakoExperimentalSettingLabel
-              label={t("SCALING_ENABLED", "Enable Scaling (Restart)")}
+              label={t("SCALING_ENABLED", "Enable Scaling")}
               badgeLabel={t("EXPERIMENTAL_LABEL", "Experimental")}
             />
           }
           description={t(
             "SCALING_ENABLED_DESC",
-            "Enable before launch for Lossless Scaling or MAKO Scaler; off disables scaling. Test Fullscreen, Borderless Fullscreen, or Windowed if Scaling does not work.",
+            "Turns Lossless Scaling or MAKO Scaler on or off, also while the game runs. If nothing changes, switch the game's resolution or restart it; Gamescope WSI always needs a restart.",
           )}
           checked={config.scaling_enabled}
           disabled={disabled}
@@ -160,17 +161,43 @@ export function ScalingControl({
               childrenLayout="below"
               childrenContainerWidth="max"
             >
-              <Dropdown
+              <MakoDropdown
                 menuLabel={t("SCALING_METHOD", "Scaling Method")}
                 rgOptions={scalingMethodOptions}
-                selectedOption={effectiveScalingMethod}
-                disabled={disabled || config.ultra_performance}
-                onChange={(option) =>
-                  onConfigChange(SCALING_METHOD, String(option.data))
+                selectedOption={
+                  ls1Selected ? SCALING_METHOD_LS1 : effectiveScalingMethod
                 }
+                disabled={disabled || config.ultra_performance}
+                onChange={(option) => {
+                  // Choosing LS1 again keeps its Performance Mode.
+                  if (option.data === SCALING_METHOD_LS1 && ls1Selected) return;
+                  onConfigChange(SCALING_METHOD, String(option.data));
+                }}
               />
             </Field>
           </PanelSectionRow>
+
+          {ls1Selected && (
+            <MakoRevealed>
+              <PanelSectionRow>
+                <ToggleField
+                  label={t("CONFIG_PERFORMANCE_MODE", "Performance Mode")}
+                  description={t(
+                    "SCALING_LS1_PERFORMANCE_MODE_DESC",
+                    "Uses the lighter LS1 model, with slightly lower image quality. Changes while you play.",
+                  )}
+                  checked={ls1Performance}
+                  disabled={disabled}
+                  onChange={(value) =>
+                    onConfigChange(
+                      SCALING_METHOD,
+                      value ? SCALING_METHOD_LS1_PERFORMANCE : SCALING_METHOD_LS1,
+                    )
+                  }
+                />
+              </PanelSectionRow>
+            </MakoRevealed>
+          )}
 
           <PanelSectionRow>
             <div

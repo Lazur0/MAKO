@@ -56,9 +56,9 @@ const DETAILS_TIMEOUT_MS = 4000;
 const WRITE_CONFIRM_TIMEOUT_MS = 4000;
 
 // The Flatpak Setup palette: teal for ready, amber for attention, red for errors.
-const TEXT_COLOR = "#edf8fb";
-const MUTED_COLOR = "#b9cbd0";
-const READY_COLOR = "#65b9c9";
+const TEXT_COLOR = "#ffffff";
+const MUTED_COLOR = "#8b929a";
+const READY_COLOR = "#59bf40";
 const ATTENTION_COLOR = "#c89558";
 const ERROR_COLOR = "#d96d79";
 
@@ -135,7 +135,7 @@ function loadGames(runningId: number | null): InstalledGame[] {
       ];
 }
 
-function setupHint(details: GameLaunchDetails): string | null {
+export function setupHint(details: GameLaunchDetails): string | null {
   switch (details.shortcutSetup) {
     case "target":
       return t(
@@ -157,7 +157,7 @@ function setupHint(details: GameLaunchDetails): string | null {
   }
 }
 
-function manualEditText() {
+export function manualEditText() {
   return t(
     "LAUNCH_GAMES_MANUAL",
     "MAKO cannot place its command safely in these launch options; edit them in Steam Properties > Launch Options",
@@ -491,7 +491,7 @@ export const LaunchOptionGamesModal: FC<LaunchOptionGamesModalProps> = ({
 
           <DialogControlsSection>
             <PanelSectionRow>
-              <div className="Mako_BrandButton">
+              <div>
                 <ButtonItem layout="below" onClick={closeModal}>
                   {t("LAUNCH_GAMES_CLOSE", "Close")}
                 </ButtonItem>

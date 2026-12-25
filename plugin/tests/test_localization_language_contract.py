@@ -105,7 +105,7 @@ class LocalizationLanguageContractTests(unittest.TestCase):
             "tr": {"Bleach Bypass", "LSFG 3.1 P", "LSFG 3.1 Q", "Model", "Noir"},
         }
         for component, language, catalog, english in self.localized_catalogs():
-            allowed = invariant_names | same_spelling.get(language, set())
+            allowed = invariant_names | {"GPU"} | same_spelling.get(language, set())
             for key, value in catalog.items():
                 with self.subTest(component=component, language=language, key=key):
                     if value == english[key] and re.search(r"[A-Za-z]{3}", value):
@@ -144,7 +144,6 @@ class LocalizationLanguageContractTests(unittest.TestCase):
         renderer = json.loads(RENDERER_TRANSLATIONS.read_text(encoding="utf-8"))["catalogs"]
         controls = {
             "CONFIG_BASE_FPS_CAP": "baseFpsCap",
-            "CONFIG_EXTRA_SWAPCHAIN_IMAGE": "extraSwapchainImage",
             "CONFIG_EXTRA_SWAPCHAIN_IMAGE_DESC": "extraSwapchainImageDesc",
             "CONFIG_FLOW_SCALE": "flowScale",
             "CONFIG_MAKO_FG_MODE_QUALITY": "makoFgModeQuality",
@@ -159,7 +158,6 @@ class LocalizationLanguageContractTests(unittest.TestCase):
             "CONFIG_FG_INPUT_MOUSE": "fgInputMouse",
             "CONFIG_FG_INPUT_WASD": "fgInputWasd",
             "CONFIG_FG_INPUT_ARROWS": "fgInputArrows",
-            "CONFIG_ULTRA_PERFORMANCE": "ultraPerformance",
             "SUPPORT_TITLE": "supportTitle",
             "ADAPTIVE_TARGET_REFRESH_RATE": "adaptiveTargetRefreshRate",
             "ADAPTIVE_FALLBACK_TARGET_FPS": "fallbackTargetFps",
@@ -188,13 +186,23 @@ class LocalizationLanguageContractTests(unittest.TestCase):
             for decky_key, qt_key in controls.items():
                 with self.subTest(language=language, control=decky_key):
                     self.assertEqual(decky[decky_key], renderer[language][qt_key])
+            # Decky changes these live; the desktop app still marks them as
+            # restart settings. The names themselves must agree.
+            for decky_key, qt_key in {
+                    "CONFIG_ULTRA_PERFORMANCE": "ultraPerformance",
+                    "CONFIG_EXTRA_SWAPCHAIN_IMAGE": "extraSwapchainImage",
+            }.items():
+                with self.subTest(language=language, control=decky_key):
+                    self.assertEqual(
+                        decky[decky_key],
+                        re.sub(r"\s*[(（][^)）]*[)）]$", "", renderer[language][qt_key]),
+                    )
 
     def test_frame_generation_model_picker_copy_agrees_in_every_language(self):
         renderer = json.loads(RENDERER_TRANSLATIONS.read_text(encoding="utf-8"))["catalogs"]
         labels = {
-            "CONFIG_FG_MODEL_DESC": "fgModelDesc",
-            "CONFIG_FG_MODEL_LSFG_QUALITY": "fgModelLsfgQuality",
-            "CONFIG_FG_MODEL_LSFG_PERFORMANCE": "fgModelLsfgPerformance",
+            # The desktop app keeps two LSFG 3.1 entries and its own multiplier
+            # name; Decky has one entry with a Performance Mode switch.
             "CONFIG_FG_MODEL_LSFG_4_0": "fgModelLsfg40",
         }
         for language, catalog in renderer.items():
@@ -295,7 +303,6 @@ class LocalizationLanguageContractTests(unittest.TestCase):
             "PARTITIONED_PAUSED": "partitionedPaused",
             "PARTITIONED_LIMIT_RELATION": "partitionedLimitRelation",
             "ADAPTIVE_MAX_MULTIPLIER": "maxAdaptiveMultiplier",
-            "FIXED_MULTIPLIER": "multiplier",
             "SCALING_FACTOR": "scalingFactor",
             "SCALING_SUPERSAMPLING": "scalingSupersampling",
         }

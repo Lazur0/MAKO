@@ -257,12 +257,12 @@ class RuntimeStateTests(unittest.TestCase):
         self.assertIsNone(context["pending"]["frame_generation_policy"])
         record["pending"]["swapchain_recreation"] = True
         # Renderers before the Partitioned notice omit its Real FPS: Fixed or Adaptive.
-        record["pending"]["frame_generation_policy"] = {"adaptive": False, "multiplier": 5}
+        record["pending"]["frame_generation_policy"] = {"adaptive": False, "multiplier": 6}
         self._write("waiting.json", record)
         context = self.service._read_context(path)
         self.assertEqual(
             context["pending"]["frame_generation_policy"],
-            {"adaptive": False, "multiplier": 5, "partitioned_real_fps": 0},
+            {"adaptive": False, "multiplier": 6, "partitioned_real_fps": 0},
         )
         for real_fps in (0, 1, 30, 1000):
             with self.subTest(real_fps=real_fps):
@@ -276,7 +276,7 @@ class RuntimeStateTests(unittest.TestCase):
                     {"adaptive": False, "multiplier": 4, "partitioned_real_fps": real_fps},
                 )
         for invalid in (
-            {"adaptive": False, "multiplier": 6},
+            {"adaptive": False, "multiplier": 7},
             {"adaptive": "no", "multiplier": 4},
             {"adaptive": False, "multiplier": 4, "partitioned_real_fps": 1001},
             {"adaptive": False, "multiplier": 4, "partitioned_real_fps": -1},

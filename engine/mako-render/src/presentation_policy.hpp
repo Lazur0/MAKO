@@ -141,6 +141,16 @@ namespace mako::layer {
         return explicitTransitionActive ? frameStarted : recoveryCompleted;
     }
 
+    /// Generation continues behind Steam's menus, as when Steam focus is
+    /// unknown. MAKO_SUSPEND_IN_STEAM_MENUS=1 restores the pause there.
+    [[nodiscard]] inline bool steamMenuSuspensionEnabled() {
+        static const bool enabled = [] {
+            const char* value = std::getenv("MAKO_SUSPEND_IN_STEAM_MENUS");
+            return value && std::string_view{value} == "1";
+        }();
+        return enabled;
+    }
+
     struct GamescopeFocusFeedback {
         using Clock = std::chrono::steady_clock;
         std::optional<bool> gameFocused;
@@ -2358,7 +2368,8 @@ namespace mako::layer {
 
     private:
         std::optional<size_t> activeLimit;
-        std::array<std::optional<TimePoint>, 4> retryAt{};
+        std::array<std::optional<TimePoint>, GeneratedFramePlan::capacity>
+            retryAt{};
         FifoSourceOverrunWatch overrunWatch;
         FifoPresentationBacklogWatch backlogWatch;
     };

@@ -993,9 +993,9 @@ void test_power_profile_editor() {
 
 void test_multiplier_limits() {
     static_assert(ls::GameConfLimits::minimumMultiplier == 2);
-    static_assert(ls::GameConfLimits::maximumMultiplier == 5);
+    static_assert(ls::GameConfLimits::maximumMultiplier == 6);
     static_assert(ls::GameConfLimits::minimumAdaptiveMaxMultiplier == 2);
-    static_assert(ls::GameConfLimits::maximumAdaptiveMaxMultiplier == 5);
+    static_assert(ls::GameConfLimits::maximumAdaptiveMaxMultiplier == 6);
 
     require_property("minimum_multiplier", "uint", false, true);
     require_property("maximum_multiplier", "uint", false, true);

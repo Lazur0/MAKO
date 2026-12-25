@@ -75,11 +75,11 @@ Known launchers and helpers stay inactive while their child games can match. The
 | --- | --- | --- |
 | `frame_generation_provisioned` | `true` | Prepares Frame Generation at process start. Set `false` for Scaling-only use. Requires restart. |
 | `frame_generation_enabled` | `true` | Set `false` to pause generation and its real-frame caps live. This corresponds to `0x` or the right end of Partitioned’s **Real FPS** slider. |
-| `multiplier` | `2` | Fixed total output multiplier, from 2–5. Partitioned uses it as its ceiling. |
+| `multiplier` | `2` | Fixed total output multiplier, from 2–6. Partitioned uses it as its ceiling. |
 | `adaptive` | `false` | Enables Adaptive instead of Fixed or Partitioned generation; `partitioned_real_fps` has no effect while it is on. |
 | `target_fps` | `90` | Adaptive generation target from 10–1000, or saved fallback when refresh matching is on. Fractional Automatic permits sustained native FPS above this target when the manual base cap is off or at least the target; the cap remains enforced. |
 | `adaptive_target_refresh_rate` | `false` | Matches Adaptive's output target to confirmed Gamescope display refresh, or outside Gamescope the X11 window's RandR refresh read at swapchain creation, clamped to the Renderer’s 10–1000 FPS range. Applies live; unavailable or zero refresh uses the saved `target_fps`. Fixed ignores this choice. |
-| `adaptive_max_multiplier` | `3` | Adaptive multiplier ceiling, from 2–5. |
+| `adaptive_max_multiplier` | `3` | Adaptive multiplier ceiling, from 2–6. |
 | `adaptive_auto_base_fps_cap` | `true` | Enables Steady Base Cap behavior. Set `false` for Fractional Adaptive. |
 | `adaptive_fractional_real_frame_priority` | `auto` | Fractional real-frame preference: `auto`, `low`, `medium`, `high`, or `very-high`. |
 | `adaptive_stable_cadence` | `true` | Favours a stable validated cadence when available. |

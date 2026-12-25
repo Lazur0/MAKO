@@ -94,20 +94,20 @@ export function makoFgShaderRow(
 }
 
 function StatusRow({ state, text, detail, separated = false }: StatusRowProps) {
-  const accent = state === "ready" ? "#65b9c9" : "#c89558";
+  const accent = state === "ready" ? "#59bf40" : "#c89558";
   const Icon = state === "ready" ? FiCheckCircle : state === "missing" ? FiXCircle : FiAlertCircle;
 
   return (
     <div
       style={{
         minHeight: "38px",
-        padding: "7px 10px",
+        padding: "7px 0",
         boxSizing: "border-box",
         display: "flex",
         alignItems: "center",
         gap: "9px",
-        borderTop: separated ? "1px solid rgba(77, 170, 190, 0.16)" : "none",
-        color: "#e6f2f5",
+        borderTop: separated ? "1px solid rgba(255, 255, 255, 0.1)" : "none",
+        color: "#ffffff",
         fontSize: "13px",
         fontWeight: "500",
         lineHeight: "1.3"
@@ -129,7 +129,7 @@ function StatusRow({ state, text, detail, separated = false }: StatusRowProps) {
             style={{
               display: "block",
               marginTop: "2px",
-              color: "#a9c4cb",
+              color: "#8b929a",
               fontSize: "11px",
               fontWeight: "400",
               wordBreak: "break-word"
@@ -170,10 +170,6 @@ export function StatusDisplay({
           width: "100%",
           boxSizing: "border-box",
           overflow: "hidden",
-          background: "linear-gradient(135deg, rgba(7, 31, 49, 0.72), rgba(8, 55, 68, 0.46))",
-          border: "1px solid rgba(77, 170, 190, 0.28)",
-          borderRadius: "6px",
-          boxShadow: "inset 0 1px 0 rgba(255, 255, 255, 0.035), 0 2px 5px rgba(0, 0, 0, 0.16)"
         }}
       >
         <StatusRow state={isInstalled ? "ready" : "checking"} text={rendererText} />

@@ -155,13 +155,22 @@ void Swapchain::ensureFrameGenerationExecutionResources(
 Swapchain::FrameGenerationResources
 Swapchain::buildFrameGenerationResources(const vk::Vulkan& vk,
         const SwapchainColorPipeline& pipeline,
-        const ls::GameConf& resourceProfile) {
+        const ls::GameConf& resourceProfile,
+        const bool backendChanged) {
     if (!this->instance)
         throw ls::error("the frame-generation backend is unavailable");
     if (!pipeline.generationSupported)
         throw ls::error("the colour pipeline does not support frame generation");
 
-    auto& backendInstance = *this->instance;
+    if (backendChanged && !this->backendHooks.acquire)
+        throw ls::error("another frame-generation model needs a game restart");
+    auto& backendInstance = backendChanged
+        ? this->backendHooks.acquire(vk, resourceProfile) : *this->instance;
+    // The colour transport stays with this swapchain across a model change.
+    if (backendChanged &&
+            pipeline.encoding == backend::FrameEncoding::Hdr10PqPacked &&
+            !backendInstance.supportsPackedHdr10Transport())
+        throw ls::error("this model cannot use the running HDR10 transport");
     const VkExtent2D extent = frameGenerationExtent(
         this->spatialFramePipelinePlacement,
         this->info.applicationExtent, this->info.extent
@@ -171,6 +180,7 @@ Swapchain::buildFrameGenerationResources(const vk::Vulkan& vk,
     std::vector<int> destinationFds(generatedFrameCapacityForProfile(resourceProfile), -1);
     ls::FileDescriptorScope destinationScope{destinationFds};
     FrameGenerationResources resources;
+    resources.instance = &backendInstance;
     resources.hdrReducedPrecision = ls::hdrApproximateGeneration(resourceProfile.hdr_quality);
     resources.sourceImages.reserve(sourceFds.size());
     resources.destinationImages.reserve(destinationFds.size());
@@ -237,6 +247,11 @@ void Swapchain::commitFrameGenerationResources(
     this->destinationImages = std::move(resources.destinationImages);
     this->syncSemaphore = std::move(resources.syncSemaphore);
     this->ctx = std::move(resources.context);
+    // The retiring context closes through the backend that opened it.
+    if (resources.instance)
+        this->instance = resources.instance;
+    const bool modelChanged = !ls::sameFrameGenerationModelChoice(
+        this->profile, resourceProfile);
     this->frameGenerationHdrReducedPrecision = resources.hdrReducedPrecision;
     // The scaler and FG prepare independently. A pending scaler still owns
     // its applied precision; neither transaction may cancel the other.
@@ -247,6 +262,10 @@ void Swapchain::commitFrameGenerationResources(
         this->profile, resourceProfile,
         this->runtimeStatusState.requestedProfile, this->displayTargetRefreshHz()
     );
+    if (modelChanged)
+        this->frameGenerationModelFallbackFrom.reset();
+    if (this->backendHooks.committed)
+        this->backendHooks.committed(this->profile);
 
     this->frameState.backendTimelineIndex = 1;
     this->frameState.backendFrameIndex = 0;
@@ -443,7 +462,9 @@ bool Swapchain::applyPendingFrameGenerationResources(
             this->preparedFrameGenerationResources =
                 this->buildFrameGenerationResources(
                     vk, this->colorPipeline,
-                    this->frameGenerationTransition.value().profile
+                    this->frameGenerationTransition.value().profile,
+                    this->backendChoiceChanged(
+                        this->frameGenerationTransition.value())
                 );
             this->frameGenerationTransition.prepared();
             logPrivateFrameGenerationMemory(
@@ -473,6 +494,23 @@ bool Swapchain::applyPendingFrameGenerationResources(
             }
         } catch (const std::exception& error) {
             this->preparedFrameGenerationResources.reset();
+            const auto requested = this->frameGenerationTransition.value().profile;
+            if (this->backendChoiceChanged(
+                    this->frameGenerationTransition.value())) {
+                // Starting a backend can take seconds, so a model that failed
+                // is not retried on every deadline. It waits for a restart, as
+                // before, and other settings stay live with the running model.
+                this->frameGenerationTransition.cancel();
+                this->runtimeStatusState.processRestartPending = true;
+                this->runtimeStatusState.error = error.what();
+                if (this->backendHooks.failed)
+                    this->backendHooks.failed(requested);
+                this->publishRuntimeStatus("frame-generation-resources");
+                std::cerr << "MAKO Renderer: live model change failed; the "
+                             "running model stays active: "
+                          << error.what() << '\n';
+                return true;
+            }
             this->frameGenerationTransition.failed(
                 std::chrono::seconds(5), now
             );
@@ -525,6 +563,7 @@ bool Swapchain::applyPendingFrameGenerationResources(
     auto replacement = std::move(*this->preparedFrameGenerationResources);
     this->preparedFrameGenerationResources.reset();
     this->clearDirectSpatialFrameGenerationOutputs();
+    this->backendInputs = this->frameGenerationTransition.value().inputs;
     this->commitFrameGenerationResources(
         std::move(replacement), committedProfile,
         "private-resource-transition"
@@ -551,7 +590,11 @@ bool Swapchain::applyPendingFrameGenerationResources(
     this->publishRuntimeStatus("frame-generation-resources");
 
     std::cerr << "MAKO Renderer: frame-generation resources changed live: "
-              << "generated_capacity=" << this->destinationImages.size()
+              << "model="
+              << ls::frameGenerationModelName(this->profile.frame_generation_model)
+              << "; lsfg_model=" << ls::lsfgModelName(this->profile.lsfg_model)
+              << "; ultra_performance=" << this->profile.ultra_performance
+              << "; generated_capacity=" << this->destinationImages.size()
               << "; flow_scale=" << ls::effectiveFlowScale(this->profile)
               << "; applied_flow_scale="
               << ls::appliedFlowScale(this->profile,
@@ -597,7 +640,7 @@ void Swapchain::applyPendingSpatialScaler(const vk::Vulkan& vk) {
                 this->colorPipeline.exchangeFormat, requested.method,
                 requested.sharpness,
                 requested.appliesAntiAliasing(),
-                this->scalingShaderDll, this->fp16Requested,
+                requested.shaderDll, requested.fp16,
                 this->colorPipeline.encoding, ls::hdrCompactBuffers(requested.hdrQuality),
                 sourceCopyDecodesSrgb(this->info.format)
             );
@@ -683,6 +726,8 @@ void Swapchain::applyPendingSpatialScaler(const vk::Vulkan& vk) {
         this->profile.scaling_sharpness = requested.sharpness;
         this->profile.scaling_anti_aliasing = requested.antiAliasing;
     }
+    this->fp16Requested = requested.fp16;
+    this->scalingShaderDll = requested.shaderDll;
     this->profile.hdr_quality = requested.hdrQuality;
     const auto committedRevision = this->spatialTransition.committed();
     this->runtimeStatusState.error.reset();

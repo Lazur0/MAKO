@@ -71,7 +71,6 @@ export function InstallationButton({
   return (
     <PanelSectionRow>
       <div
-        className={`Mako_BrandButton${isInstalled ? " Mako_BrandButton--danger" : ""}`}
         style={{ marginTop: topMargin }}
       >
         <ButtonItem

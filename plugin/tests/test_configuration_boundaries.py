@@ -504,7 +504,7 @@ lsfg_model = "lsfg-3.1"
         self.assertEqual(len(content.encode("utf-8")), 515)
         self.assertEqual(
             _sha256(content),
-            "70ec9d84523dffc7306dd2bb436db198ed3994b64302c78679dc112b078fa5b0",
+            "25c928cbc40f5e46cf21aecfae64e2c320e295c023c89ab14e4104de194e2902",
         )
 
     def test_profile_sidecar_bytes_are_characterized(self):

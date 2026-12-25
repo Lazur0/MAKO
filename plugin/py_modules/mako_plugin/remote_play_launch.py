@@ -173,7 +173,9 @@ def launch_settings(profile: dict, config: Path, *, default_shader: Path | None 
         # vkBasalt can keep its startup filename and reload the selected content.
         shader = config.parent / 'vkbasalt' / 'current-profile.conf'
     return LaunchSettings(
-        MAKO_LAUNCH_RENDERER_REQUIRED='1' if required('frame_generation_provisioned', True) or scaling else '0',
+        MAKO_LAUNCH_RENDERER_REQUIRED='1' if (
+            required('frame_generation_provisioned', True) or scaling or
+            os.environ.get('MAKO_LIVE_SWITCHES') != '0') else '0',
         MAKO_LAUNCH_SPATIAL_REQUIRED='1' if scaling and wsi else '0',
         MAKO_LAUNCH_WSI_REQUIRED='1' if wsi else '0',
         MAKO_LAUNCH_EXTERNAL_LAYER=external,

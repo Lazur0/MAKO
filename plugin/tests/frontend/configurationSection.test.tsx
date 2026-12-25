@@ -115,11 +115,23 @@ vi.mock("@decky/ui", () => ({
     <button
       data-testid="cadence-probe-interval-dropdown"
       data-options={JSON.stringify(rgOptions.map((option) => option.data))}
-      onClick={() => onChange(typeof selectedOption === "string"
-        ? rgOptions[(rgOptions.findIndex((option) => option.data === selectedOption) + 1) % rgOptions.length]
-        : rgOptions[0])}
+      onClick={() =>
+        onChange(
+          typeof selectedOption === "string"
+            ? rgOptions[
+                (rgOptions.findIndex(
+                  (option) => option.data === selectedOption,
+                ) +
+                  1) %
+                  rgOptions.length
+              ]
+            : rgOptions[0],
+        )
+      }
     >
-      {typeof selectedOption === "string" ? selectedOption : `${selectedOption}s`}
+      {typeof selectedOption === "string"
+        ? selectedOption
+        : `${selectedOption}s`}
     </button>
   ),
   TextField: ({
@@ -176,9 +188,6 @@ vi.mock("../../src/components/MakoUi", async (importOriginal) => ({
   MakoRevealed: ({ children }: { children: import("react").ReactNode }) => (
     <div data-mako-revealed="true">{children}</div>
   ),
-  makoDialogButtonStyle: (
-    await importOriginal<typeof import("../../src/components/MakoUi")>()
-  ).makoDialogButtonStyle,
   MakoExperimentalSettingLabel: ({
     label,
     badgeLabel,
@@ -236,8 +245,10 @@ vi.mock("../../src/components/MakoUi", async (importOriginal) => ({
         onCancel(event as CustomEvent);
         event.stopPropagation();
       };
-      const handleFocus = (event: Event) => onGamepadFocus?.(event as CustomEvent);
-      const handleBlur = (event: Event) => onGamepadBlur?.(event as CustomEvent);
+      const handleFocus = (event: Event) =>
+        onGamepadFocus?.(event as CustomEvent);
+      const handleBlur = (event: Event) =>
+        onGamepadBlur?.(event as CustomEvent);
       element.addEventListener("vgp_onbuttondown", handleButtonDown);
       element.addEventListener("vgp_oncancel", handleCancel);
       element.addEventListener("vgp_onfocus", handleFocus);
@@ -320,14 +331,10 @@ describe("Configuration controls", () => {
     );
 
     expect(
-      screen
-        .getByText("External Tools")
-        .getAttribute("data-top-margin"),
+      screen.getByText("External Tools").getAttribute("data-top-margin"),
     ).toBe("26px");
     expect(
-      screen
-        .getByText("Manual Overrides")
-        .getAttribute("data-top-margin"),
+      screen.getByText("Manual Overrides").getAttribute("data-top-margin"),
     ).toBe("26px");
   });
 
@@ -346,7 +353,7 @@ describe("Configuration controls", () => {
     );
 
     expect(screen.queryByText("Flow Scale (70%)")).toBeNull();
-    expect(screen.queryByText("Allow FP16 (Restart)")).toBeNull();
+    expect(screen.queryByText("Allow FP16")).toBeNull();
   });
 
   test.each([
@@ -407,7 +414,7 @@ describe("Configuration controls", () => {
       ".MAKO_ManualOverridesCollapseButton_Container button",
     ) as HTMLButtonElement;
     fireEvent.click(overridesToggle);
-    expect(screen.getByText("Lossless.dll Path (Restart)")).toBeTruthy();
+    expect(screen.getByText("Lossless.dll Path")).toBeTruthy();
   });
 
   test("shows automatic per-game vkBasalt controls and the editable path", () => {
@@ -431,7 +438,7 @@ describe("Configuration controls", () => {
     expect(restartLabel).toHaveBeenCalledWith("Enable shaders (Restart)");
     expect(
       screen.getByText(
-        /Enable before launch for bundled sharpening, anti-aliasing, and shaders/,
+        /They switch live only if the game started with shaders on/,
       ),
     ).toBeTruthy();
     expect(screen.queryByText("Experimental")).toBeNull();
@@ -772,10 +779,6 @@ describe("Configuration controls", () => {
       // native focus restoration must not select them either.
       expect(button.dataset.steamButton).toBe(available ? "true" : undefined);
       expect(button.style.pointerEvents).toBe(available ? "" : "none");
-      if (available && name === "Delete selected custom shaders") {
-        expect(button.style.background).toContain("linear-gradient");
-        expect(button.style.color).toBe("rgb(255, 240, 245)");
-      }
       if (!available) {
         expect(button.style.background).toBe("rgb(48, 54, 61)");
         expect(button.style.color).toBe("rgb(139, 148, 158)");
@@ -868,7 +871,8 @@ describe("Configuration controls", () => {
     // Focus stays virtual: moving the DOM activeElement would hide this bug.
     const nodeSelector = "[data-steam-flow], [data-steam-button]";
     const parent = (node: HTMLElement): HTMLElement =>
-      node.parentElement!.closest<HTMLElement>("[data-steam-flow]") ?? container;
+      node.parentElement!.closest<HTMLElement>("[data-steam-flow]") ??
+      container;
     const children = (group: HTMLElement) =>
       Array.from(group.querySelectorAll<HTMLElement>(nodeSelector)).filter(
         (node) => parent(node) === group,
@@ -1285,7 +1289,7 @@ describe("Configuration controls", () => {
       />,
     );
 
-    expect(screen.queryByText("Allow FP16 (Restart)")).toBeNull();
+    expect(screen.queryByText("Allow FP16")).toBeNull();
     expect(screen.queryByText(/^Flow Scale/)).toBeNull();
     expect(screen.queryByText("Lighter FG Model (Restart)")).toBeNull();
     expect(screen.queryByText(/atomic handoff/)).toBeNull();
@@ -1296,7 +1300,7 @@ describe("Configuration controls", () => {
       )!,
     );
     expect(screen.getByText("Gamescope WSI (Restart)")).toBeTruthy();
-    expect(screen.getByText("Game Swapchain Images (Restart)")).toBeTruthy();
+    expect(screen.getByText("Game Swapchain Images")).toBeTruthy();
     expect(screen.getByText("Disable Steam Deck Mode (Restart)")).toBeTruthy();
     expect(
       screen.getByText("Enable Zink for OpenGL Games (Restart)"),
@@ -1308,8 +1312,8 @@ describe("Configuration controls", () => {
         ".MAKO_ManualOverridesCollapseButton_Container button",
       )!,
     );
-    expect(screen.getByText("Lossless.dll Path (Restart)")).toBeTruthy();
-    expect(screen.getByText("GPU (Restart)")).toBeTruthy();
+    expect(screen.getByText("Lossless.dll Path")).toBeTruthy();
+    expect(screen.getByText("GPU")).toBeTruthy();
     expect(
       window.getComputedStyle(
         container.querySelector<HTMLElement>(".MAKO_GpuDescription")!,
@@ -1419,37 +1423,68 @@ describe("Configuration controls", () => {
     const { container, rerender } = render(
       <ConfigurationSection {...props} config={getDefaults()} />,
     );
-    fireEvent.click(container.querySelector<HTMLButtonElement>(
-      ".MAKO_WorkaroundsCollapseButton_Container button",
-    )!);
+    fireEvent.click(
+      container.querySelector<HTMLButtonElement>(
+        ".MAKO_WorkaroundsCollapseButton_Container button",
+      )!,
+    );
     expect(screen.queryByText("HDR Quality")).toBeNull();
     const hdr = screen.getByText("Enable HDR (Restart)").closest("button")!;
     expect(hdr.textContent).toContain("Experimental");
     expect(hdr.getAttribute("data-checked")).toBe("false");
     fireEvent.click(hdr);
-    expect(onConfigChange).toHaveBeenLastCalledWith("disable_hdr_exposure", false);
+    expect(onConfigChange).toHaveBeenLastCalledWith(
+      "disable_hdr_exposure",
+      false,
+    );
     const config = { ...getDefaults(), disable_hdr_exposure: false };
     rerender(<ConfigurationSection {...props} config={config} />);
-    const enabledHdr = screen.getByText("Enable HDR (Restart)").closest("button")!;
+    const enabledHdr = screen
+      .getByText("Enable HDR (Restart)")
+      .closest("button")!;
     expect(enabledHdr.getAttribute("data-checked")).toBe("true");
     fireEvent.click(enabledHdr);
-    expect(onConfigChange).toHaveBeenLastCalledWith("disable_hdr_exposure", true);
+    expect(onConfigChange).toHaveBeenLastCalledWith(
+      "disable_hdr_exposure",
+      true,
+    );
     const quality = screen.getByText("HDR Quality").parentElement!;
     const dropdown = quality.querySelector("button")!;
     expect(dropdown.textContent).toBe("performance");
     expect(JSON.parse(dropdown.getAttribute("data-options")!)).toEqual([
-      "quality", "balanced", "performance",
+      "quality",
+      "balanced",
+      "performance",
     ]);
     for (const hdr_quality of ["quality", "balanced", "performance"] as const) {
-      fireEvent.click(screen.getByText("HDR Quality").parentElement!.querySelector("button")!);
-      expect(onConfigChange).toHaveBeenLastCalledWith("hdr_quality", hdr_quality);
-      rerender(<ConfigurationSection {...props} config={{ ...config, hdr_quality }} />);
-      expect(screen.getByText("HDR Quality").parentElement!.querySelector("button")!.textContent).toBe(hdr_quality);
+      fireEvent.click(
+        screen.getByText("HDR Quality").parentElement!.querySelector("button")!,
+      );
+      expect(onConfigChange).toHaveBeenLastCalledWith(
+        "hdr_quality",
+        hdr_quality,
+      );
+      rerender(
+        <ConfigurationSection {...props} config={{ ...config, hdr_quality }} />,
+      );
+      expect(
+        screen.getByText("HDR Quality").parentElement!.querySelector("button")!
+          .textContent,
+      ).toBe(hdr_quality);
     }
-    rerender(<ConfigurationSection {...props} config={{ ...config, disable_hdr_exposure: true }} />);
+    rerender(
+      <ConfigurationSection
+        {...props}
+        config={{ ...config, disable_hdr_exposure: true }}
+      />,
+    );
     expect(screen.queryByText("HDR Quality")).toBeNull();
-    expect(screen.getByText("Enable HDR (Restart)").closest("button")?.getAttribute("data-checked"))
-      .toBe("false");
+    expect(
+      screen
+        .getByText("Enable HDR (Restart)")
+        .closest("button")
+        ?.getAttribute("data-checked"),
+    ).toBe("false");
   });
 
   test("warns when Gamescope WSI is enabled independently", () => {
@@ -1487,7 +1522,10 @@ describe("Configuration controls", () => {
 
   test("exposes the explicit per-profile swapchain image compatibility policy", () => {
     const onConfigChange = vi.fn(async () => undefined);
-    const section = (parent: boolean, extra = getDefaults().extra_swapchain_image) => (
+    const section = (
+      parent: boolean,
+      extra = getDefaults().extra_swapchain_image,
+    ) => (
       <ConfigurationSection
         config={{
           ...getDefaults(),
@@ -1513,9 +1551,9 @@ describe("Configuration controls", () => {
         )
         .getAttribute("data-tone"),
     ).toBe("warning");
-    const label = "Extra Swapchain Image (Restart)";
+    const label = "Extra Swapchain Image";
     expect(screen.queryByText(label)).toBeNull();
-    fireEvent.click(screen.getByText("Game Swapchain Images (Restart)"));
+    fireEvent.click(screen.getByText("Game Swapchain Images"));
     expect(onConfigChange).toHaveBeenCalledWith(
       SWAPCHAIN_IMAGE_COUNT_COMPATIBILITY,
       true,
@@ -1524,13 +1562,21 @@ describe("Configuration controls", () => {
     const toggle = screen.getByText(label).closest("button")!;
     expect(toggle.dataset.checked).toBe("false");
     fireEvent.click(toggle);
-    expect(onConfigChange).toHaveBeenLastCalledWith(EXTRA_SWAPCHAIN_IMAGE, true);
+    expect(onConfigChange).toHaveBeenLastCalledWith(
+      EXTRA_SWAPCHAIN_IMAGE,
+      true,
+    );
     rerender(section(false, true));
     expect(screen.queryByText(label)).toBeNull();
     rerender(section(true, true));
-    expect(screen.getByText(label).closest("button")!.dataset.checked).toBe("true");
+    expect(screen.getByText(label).closest("button")!.dataset.checked).toBe(
+      "true",
+    );
     fireEvent.click(screen.getByText(label));
-    expect(onConfigChange).toHaveBeenLastCalledWith(EXTRA_SWAPCHAIN_IMAGE, false);
+    expect(onConfigChange).toHaveBeenLastCalledWith(
+      EXTRA_SWAPCHAIN_IMAGE,
+      false,
+    );
   });
 
   test("exposes the explicit per-profile Mailbox presentation compatibility policy", () => {
@@ -1550,7 +1596,7 @@ describe("Configuration controls", () => {
     );
 
     const mailbox = screen.getByText(
-      "Mailbox Presentation (Restart)",
+      "Mailbox Presentation",
     ) as HTMLButtonElement;
     expect(mailbox.getAttribute("data-checked")).toBe("false");
     expect(
@@ -1697,12 +1743,10 @@ describe("Configuration controls", () => {
         ".MAKO_WorkaroundsCollapseButton_Container button",
       )!,
     );
-    expect(screen.queryByText("Gamescope Composition (Restart)")).toBeNull();
+    expect(screen.queryByText("Gamescope Composition")).toBeNull();
 
     rerender(section(true));
-    const toggle = screen
-      .getByText("Gamescope Composition (Restart)")
-      .closest("button")!;
+    const toggle = screen.getByText("Gamescope Composition").closest("button")!;
     expect(toggle.dataset.checked).toBe("true");
     fireEvent.click(toggle);
     expect(onConfigChange).toHaveBeenCalledWith(
@@ -1912,7 +1956,11 @@ describe("Configuration controls", () => {
   test("offers manual Real FPS Limits through 120 FPS", () => {
     render(
       <ConfigurationSection
-        config={{ ...getDefaults(), adaptive: true, adaptive_auto_base_fps_cap: false }}
+        config={{
+          ...getDefaults(),
+          adaptive: true,
+          adaptive_auto_base_fps_cap: false,
+        }}
         onConfigChange={vi.fn(async () => undefined)}
         onConfigUpdate={vi.fn(async () => undefined)}
       />,
@@ -1953,13 +2001,22 @@ describe("Configuration controls", () => {
       <ConfigurationSection
         groups={["advanced"]}
         collapsible={false}
-        config={{ ...getDefaults(), adaptive: false, partitioned_real_fps: 50, base_fps_cap: 40 }}
+        config={{
+          ...getDefaults(),
+          adaptive: false,
+          partitioned_real_fps: 50,
+          base_fps_cap: 40,
+        }}
         onConfigChange={vi.fn(async () => undefined)}
         onConfigUpdate={vi.fn(async () => undefined)}
       />,
     );
     expect(screen.getByText("Real FPS Limit (40 FPS)")).toBeTruthy();
-    expect(screen.getByText(/Only real frames count toward this limit.*Steam’s frame limit counts both/)).toBeTruthy();
+    expect(
+      screen.getByText(
+        /Only real frames count toward this limit.*Steam’s frame limit counts both/,
+      ),
+    ).toBeTruthy();
   });
 
   test("lists Real FPS Limit first in Advanced, above the MAKO Overlay", () => {
@@ -1967,7 +2024,11 @@ describe("Configuration controls", () => {
       <ConfigurationSection
         groups={["advanced"]}
         collapsible={false}
-        config={{ ...getDefaults(), adaptive: true, adaptive_auto_base_fps_cap: false }}
+        config={{
+          ...getDefaults(),
+          adaptive: true,
+          adaptive_auto_base_fps_cap: false,
+        }}
         onConfigChange={vi.fn(async () => undefined)}
         onConfigUpdate={vi.fn(async () => undefined)}
       />,
@@ -1976,8 +2037,7 @@ describe("Configuration controls", () => {
     const limit = screen.getByText("Real FPS Limit (Off)");
     const overlay = screen.getByText("MAKO Overlay");
     expect(
-      limit.compareDocumentPosition(overlay) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
+      limit.compareDocumentPosition(overlay) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
   });
 
@@ -2046,9 +2106,15 @@ describe("Configuration controls", () => {
         onConfigUpdate={vi.fn(async () => undefined)}
       />,
     );
-    const style = screen.getByText("Overlay Style").parentElement!.querySelector("button")!;
+    const style = screen
+      .getByText("Overlay Style")
+      .parentElement!.querySelector("button")!;
     expect(style.textContent).toBe("rectangle");
-    expect(JSON.parse(style.getAttribute("data-options")!)).toEqual(["rectangle", "bar", "fps-only"]);
+    expect(JSON.parse(style.getAttribute("data-options")!)).toEqual([
+      "rectangle",
+      "bar",
+      "fps-only",
+    ]);
     fireEvent.click(style);
     expect(onConfigChange).toHaveBeenLastCalledWith("overlay_style", "bar");
 
@@ -2084,7 +2150,9 @@ describe("Configuration controls", () => {
     expect(opacity.getAttribute("data-maximum")).toBe("100");
     expect(opacity.getAttribute("data-step")).toBe("5");
     expect(
-      screen.getByText("Adjusts the opacity of the background, text and frame graph together."),
+      screen.getByText(
+        "Adjusts the opacity of the background, text and frame graph together.",
+      ),
     ).toBeTruthy();
     fireEvent.click(opacity);
     expect(onConfigChange).toHaveBeenLastCalledWith("overlay_opacity", 101);
@@ -2104,26 +2172,47 @@ describe("Configuration controls", () => {
         onConfigUpdate={vi.fn(async () => undefined)}
       />,
     );
-    const edge = screen.getByText("Overlay Position").parentElement!.querySelector("button")!;
-    expect(JSON.parse(edge.getAttribute("data-options")!)).toEqual(["top", "bottom"]);
+    const edge = screen
+      .getByText("Overlay Position")
+      .parentElement!.querySelector("button")!;
+    expect(JSON.parse(edge.getAttribute("data-options")!)).toEqual([
+      "top",
+      "bottom",
+    ]);
     expect(edge.textContent).toBe("bottom");
     fireEvent.click(edge);
-    expect(onConfigChange).toHaveBeenLastCalledWith("overlay_bar_position", "top");
+    expect(onConfigChange).toHaveBeenLastCalledWith(
+      "overlay_bar_position",
+      "top",
+    );
 
     fireEvent.click(style);
-    expect(onConfigChange).toHaveBeenLastCalledWith("overlay_style", "fps-only");
+    expect(onConfigChange).toHaveBeenLastCalledWith(
+      "overlay_style",
+      "fps-only",
+    );
     rerender(
       <ConfigurationSection
         groups={["advanced"]}
         collapsible={false}
-        config={{ ...getDefaults(), overlay: true, overlay_style: "fps-only", overlay_position: "top-right", overlay_opacity: 45 }}
+        config={{
+          ...getDefaults(),
+          overlay: true,
+          overlay_style: "fps-only",
+          overlay_position: "top-right",
+          overlay_opacity: 45,
+        }}
         onConfigChange={onConfigChange}
         onConfigUpdate={vi.fn(async () => undefined)}
       />,
     );
-    const counterPosition = screen.getByText("Overlay Position").parentElement!.querySelector("button")!;
+    const counterPosition = screen
+      .getByText("Overlay Position")
+      .parentElement!.querySelector("button")!;
     expect(counterPosition.textContent).toBe("top-right");
-    expect(JSON.parse(counterPosition.getAttribute("data-options")!)).toHaveLength(7);
+    expect(
+      JSON.parse(counterPosition.getAttribute("data-options")!),
+    ).toHaveLength(7);
     expect(screen.getByText("Overlay Opacity (45%)")).toBeTruthy();
   });
 });

@@ -45,7 +45,7 @@ export function FgmodClipboardButton() {
 
   return (
     <PanelSectionRow>
-      <div className="Mako_BrandButton Mako_BrandButton--compact">
+      <div>
         <ButtonItem
           layout="below"
           bottomSeparator="none"

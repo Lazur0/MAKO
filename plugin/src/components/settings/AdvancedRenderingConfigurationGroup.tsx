@@ -1,10 +1,10 @@
 import {
-  Dropdown,
   Field,
   PanelSectionRow,
   SliderField,
   ToggleField,
 } from "@decky/ui";
+import { MakoDropdown } from "../MakoDropdown";
 import {
   ADAPTIVE_MINIMUM_BASE_FPS,
   ADAPTIVE_FRACTIONAL_REAL_FRAME_PRIORITY_AUTO,
@@ -230,7 +230,7 @@ export function AdvancedRenderingConfigurationGroup({
                   childrenLayout="below"
                   childrenContainerWidth="max"
                 >
-                  <Dropdown
+                  <MakoDropdown
                     selectedOption={config.overlay_style}
                     rgOptions={overlayStyleOptions}
                     onChange={(option) =>
@@ -250,7 +250,7 @@ export function AdvancedRenderingConfigurationGroup({
                   childrenLayout="below"
                   childrenContainerWidth="max"
                 >
-                  <Dropdown
+                  <MakoDropdown
                     selectedOption={
                       bar ? config.overlay_bar_position : config.overlay_position
                     }
@@ -275,7 +275,7 @@ export function AdvancedRenderingConfigurationGroup({
                   childrenLayout="below"
                   childrenContainerWidth="max"
                 >
-                  <Dropdown
+                  <MakoDropdown
                     selectedOption={config.overlay_size}
                     rgOptions={overlaySizeOptions}
                     onChange={(option) =>

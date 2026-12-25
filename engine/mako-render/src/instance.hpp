@@ -19,11 +19,14 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 #include <vulkan/vulkan_core.h>
 
@@ -89,7 +92,7 @@ namespace mako::layer {
         /// active scaler.
         [[nodiscard]] bool scalingEngineProvisioned() const {
             return this->active_profile &&
-                this->active_profile->scaling_enabled &&
+                (this->active_profile->scaling_enabled || this->liveScalingAvailable) &&
                 spatialScalingProcessSupported(
                     this->gamescopeEnvironmentDetected,
                     this->gamescopeDetected,
@@ -100,7 +103,8 @@ namespace mako::layer {
 
         [[nodiscard]] bool scalingSurfaceConnectionProvisioned() const {
             return this->active_profile &&
-                ((this->scalingEngineConfiguredAtStartup && this->scalingEngineProvisioned()) ||
+                (((this->scalingEngineConfiguredAtStartup || this->liveScalingAvailable) &&
+                        this->scalingEngineProvisioned()) ||
                     !this->presentationEnvironment.hdrExposureDisabled) &&
                 this->presentationEnvironment.gamescopeWsiDisabled;
         }
@@ -130,8 +134,28 @@ namespace mako::layer {
             return this->gamescopeEnvironmentDetected || this->gamescopeDetected;
         }
 
-        [[nodiscard]] bool fp16RequestedAtStartup() const {
-            return this->fp16AtStartup;
+        /// Precision for resources created now. A live choice whose backend
+        /// could not start keeps the running one.
+        [[nodiscard]] bool fp16Requested() const {
+            return this->effectiveInputs().fp16;
+        }
+
+        /// The saved Scaling choice. The lane itself can be provisioned while
+        /// this is off, so Scaling can start without a new process.
+        [[nodiscard]] bool scalingSelected() const {
+            return this->active_profile && this->active_profile->scaling_enabled;
+        }
+        /// Whether new swapchains carry Frame Generation resources.
+        [[nodiscard]] bool frameGenerationSelected() const {
+            return this->frameGenerationInteropProvisionedAtStartup &&
+                this->active_profile &&
+                this->active_profile->frame_generation_provisioned;
+        }
+        /// The application's device cannot carry a lane that is switched off.
+        /// Leave the device native and keep that switch at the restart boundary.
+        void withdrawLiveScaling() { this->liveScalingAvailable = false; }
+        void withdrawLiveFrameGeneration() {
+            this->frameGenerationInteropProvisionedAtStartup = false;
         }
 
         /// ensure the layer is up-to-date
@@ -226,6 +250,22 @@ namespace mako::layer {
         void removeSwapchainContext(VkSwapchainKHR swapchain);
     private:
         void startRuntimeHealth(const vk::Vulkan& vk) noexcept;
+        using BackendConstructor = std::function<void(const backend::DevicePicker&,
+            const std::string& dll, std::optional<std::filesystem::path> modelPackage,
+            const std::optional<backend::DriverIdentity>&)>;
+        /// Select the device and model files, then run `construct` with MAKO
+        /// and every other implicit layer kept out of its private instance.
+        void constructBackend(const vk::Vulkan& vk, const ls::GameConf& profile,
+            ls::FrameGenerationModel model, const BackendConstructor& construct) const;
+        [[nodiscard]] backend::Instance& backendForModel(
+            const vk::Vulkan& vk, const ls::GameConf& profile);
+        void adoptBackendProfile(const ls::GameConf& profile);
+        void rejectLiveModel(const ls::GameConf& profile);
+        [[nodiscard]] bool liveModelChangeAvailable(const ls::GameConf& requested);
+        [[nodiscard]] PrivateResourceInputs requestedInputs() const;
+        [[nodiscard]] PrivateResourceInputs effectiveInputs() const;
+        [[nodiscard]] std::optional<std::filesystem::path> scalingShaderPath(
+            const ls::GameConf& profile) const;
         std::shared_ptr<present_diagnostics::GpuLoadMonitor> gpuLoadForDevice(const vk::Vulkan& vk) noexcept;
         [[nodiscard]] static present_diagnostics::RuntimeHealthPaths overlayTelemetryPaths(
             const vk::Vulkan& vk) noexcept;
@@ -236,12 +276,28 @@ namespace mako::layer {
         ls::WatchedConfig config;
         std::optional<ls::GameConf> active_profile;
         bool frameGenerationInteropProvisionedAtStartup{false};
-        bool fp16AtStartup{true};
+        // DLL and precision the running private resources were built from.
+        PrivateResourceInputs runningInputs;
+        PrivateResourceInputs startupInputs;
         bool scalingEngineConfiguredAtStartup{false};
-        SwapchainImagePolicy startupImagePolicy{SwapchainImagePolicy::Automatic};
-        bool mailboxPresentationCompatibilityConfiguredAtStartup{false};
+        bool liveScalingAvailable{false};
 
         ls::lazy<backend::Instance> backend;
+        // The model `backend` runs. Later live choices add one backend each
+        // and keep it, so returning to a model needs no second start.
+        ls::GameConf startupBackendProfile;
+        struct AlternateBackend {
+            ls::GameConf profile;
+            PrivateResourceInputs inputs;
+            std::unique_ptr<backend::Instance> instance;
+        };
+        std::vector<AlternateBackend> alternateBackends;
+        // The live choice that could not start, until another one is saved.
+        struct FailedLiveModel {
+            ls::GameConf profile;
+            PrivateResourceInputs inputs;
+        };
+        std::optional<FailedLiveModel> failedLiveModel;
         std::optional<ls::GlobalConf> backendGlobal;
         std::optional<ls::GameConf> backendProfile;
         // The saved model that could not start, when backendProfile runs another.

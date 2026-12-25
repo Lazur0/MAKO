@@ -16,10 +16,36 @@ function pass({ children }: { children: React.ReactNode }) {
   return <div>{children}</div>;
 }
 vi.mock("@decky/ui", () => ({
+  Tabs: ({
+    tabs,
+    activeTab,
+    onShowTab,
+  }: {
+    tabs: { id: string; content: React.ReactNode }[];
+    activeTab: string;
+    onShowTab: (id: string) => void;
+  }) => (
+    <div data-active-tab={activeTab}>
+      {tabs.map(({ id }) => (
+        <button key={id} onClick={() => onShowTab(id)}>
+          tab:{id}
+        </button>
+      ))}
+      {tabs.find(({ id }) => id === activeTab)?.content}
+    </div>
+  ),
   Router: { MainRunningApp: undefined },
+  Focusable: pass,
   PanelSection: pass,
   PanelSectionRow: pass,
-  ButtonItem: pass,
+  DialogButton: pass,
+  ButtonItem: ({
+    children,
+    onClick,
+  }: {
+    children: React.ReactNode;
+    onClick?: () => void;
+  }) => <button onClick={onClick}>{children}</button>,
   showModal: vi.fn(),
   Field: ({
     label,
@@ -161,7 +187,6 @@ vi.mock("../../src/components/InfoVisibility", () => ({
 }));
 vi.mock("../../src/components/MakoUi", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/components/MakoUi")>()),
-  MakoButtonTheme: () => null,
   MakoReleaseIdentity: () => null,
   MakoFocusable: ({
     children,
@@ -184,7 +209,8 @@ vi.mock("../../src/components/ContentNotices", () => ({
     engineUpdateRequired,
   }: {
     engineUpdateRequired: boolean;
-  }) => (engineUpdateRequired ? <div>MAKO Renderer update required</div> : null),
+  }) =>
+    engineUpdateRequired ? <div>MAKO Renderer update required</div> : null,
 }));
 vi.mock("../../src/components/ProfileManagement", () => ({
   ProfileManagement: () => <div>Profile editor</div>,
@@ -221,7 +247,10 @@ vi.mock("../../src/components/AdvancedDetailsModal", () => ({
 vi.mock("../../src/components/FlatpaksModal", () => ({
   FlatpaksModal: () => null,
 }));
-vi.mock("../../src/api/makoApi", () => ({ addProfileShader: vi.fn() }));
+vi.mock("../../src/api/makoApi", () => ({
+  addProfileShader: vi.fn(),
+  getProfiles: async () => ({ success: true, profiles: ["mako"] }),
+}));
 vi.mock("@decky/api", () => ({
   FileSelectionType: { FILE: 0 },
   openFilePicker: vi.fn(),
@@ -231,6 +260,13 @@ vi.mock("virtual:mako-release-info", () => ({
 }));
 
 import { Content } from "../../src/components/Content";
+function openTab(id: string) {
+  fireEvent.click(screen.getByText(`tab:${id}`));
+}
+function openProfiles(label = "Game / Process Profiles") {
+  openTab("settings");
+  fireEvent.click(screen.getByText(label));
+}
 beforeEach(() => {
   localStorage.clear();
   window.SP_REACT = React;
@@ -249,20 +285,24 @@ afterEach(() => {
 test("Turkish model warnings and choices preserve the backend profile values", () => {
   vi.stubGlobal("LocalizationManager", { m_rgLocalesToUse: ["turkish"] });
   render(<Content />);
+  openProfiles("Oyun / Süreç Profilleri");
   expect(screen.getByRole("alert").textContent).toContain(
     "Lossless Scaling bulunamadığı için MAKO FG kullanılıyor.",
   );
   const performance = screen.getByRole<HTMLOptionElement>("option", {
-    name: "LSFG 3.1 Performans",
+    name: "LSFG 3.1",
   });
-  expect(performance.value).toBe("lsfg-performance");
-  fireEvent.change(performance.parentElement!, { target: { value: performance.value } });
+  expect(performance.value).toBe("lsfg-3.1");
+  fireEvent.change(performance.parentElement!, {
+    target: { value: performance.value },
+  });
   expect(state.saveChanges).toHaveBeenCalledWith({
     frame_generation_model: "lossless-scaling",
     lsfg_model: "lsfg-3.1",
-    performance_mode: true,
   });
-  const next = screen.getByRole<HTMLOptionElement>("option", { name: "LSFG 4.0" });
+  const next = screen.getByRole<HTMLOptionElement>("option", {
+    name: "LSFG 4.0",
+  });
   fireEvent.change(next.parentElement!, { target: { value: next.value } });
   expect(state.saveChanges).toHaveBeenLastCalledWith({
     frame_generation_model: "lossless-scaling",
@@ -272,10 +312,11 @@ test("Turkish model warnings and choices preserve the backend profile values", (
 
 test("missing Lossless Scaling warns at the model picker and keeps LSFG selectable", () => {
   render(<Content />);
+  openProfiles();
   const warning = screen.getByRole("alert");
   const tabs = screen.getByRole("tablist", { name: "Image Processing" });
   const picker = screen.getByRole<HTMLOptionElement>("option", {
-    name: "LSFG 3.1 Quality",
+    name: "LSFG 3.1",
   }).parentElement as HTMLSelectElement;
   expect(warning.getAttribute("data-mako-model-warning")).toBe(
     "frame-generation",
@@ -288,13 +329,12 @@ test("missing Lossless Scaling warns at the model picker and keeps LSFG selectab
   expect(
     warning.compareDocumentPosition(picker) & Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
-  expect(picker.value).toBe("lsfg-quality");
+  expect(picker.value).toBe("lsfg-3.1");
   expect(picker.disabled).toBe(false);
-  fireEvent.change(picker, { target: { value: "lsfg-performance" } });
+  fireEvent.change(picker, { target: { value: "lsfg-4.0" } });
   expect(state.saveChanges).toHaveBeenCalledWith({
     frame_generation_model: "lossless-scaling",
-    lsfg_model: "lsfg-3.1",
-    performance_mode: true,
+    lsfg_model: "lsfg-4.0",
   });
   // LS1 is not selected, so the Scaling panel has nothing to explain.
   fireEvent.click(screen.getByRole("tab", { name: "Scaling" }));
@@ -305,12 +345,13 @@ test("missing Lossless Scaling warns at the model picker and keeps LSFG selectab
 test("missing Lossless Scaling warns at the Scaling Method picker and keeps LS1 selectable", () => {
   state.ls1WithoutDll = true;
   render(<Content />);
+  openProfiles();
   // MAKO FG is selected, so the Frame-gen panel has nothing to explain.
   expect(screen.queryByRole("alert")).toBeNull();
   fireEvent.click(screen.getByRole("tab", { name: "Scaling" }));
   const warning = screen.getByRole("alert");
   const picker = screen.getByRole<HTMLOptionElement>("option", {
-    name: "LS1 Quality",
+    name: "LS1",
   }).parentElement as HTMLSelectElement;
   expect(warning.getAttribute("data-mako-model-warning")).toBe("scaling");
   expect(warning.textContent).toContain("so MAKO Scaler runs instead");
@@ -319,16 +360,17 @@ test("missing Lossless Scaling warns at the Scaling Method picker and keeps LS1 
   ).toBeTruthy();
   expect(picker.value).toBe("ls1");
   expect(picker.disabled).toBe(false);
-  fireEvent.change(picker, { target: { value: "ls1-performance" } });
+  fireEvent.click(screen.getByRole("button", { name: "Performance Mode" }));
   expect(state.save).toHaveBeenCalledWith("scaling_method", "ls1-performance");
 });
 
 test("a runtime-only scaling fallback leaves the saved LS1 selection available", () => {
   state.liveLs1Fallback = true;
   render(<Content />);
+  openProfiles();
   fireEvent.click(screen.getByRole("tab", { name: "Scaling" }));
   expect(
-    screen.getByRole<HTMLOptionElement>("option", { name: "LS1 Quality" })
+    screen.getByRole<HTMLOptionElement>("option", { name: "LS1" })
       .selected,
   ).toBe(true);
   expect(screen.queryByRole("alert")).toBeNull();
@@ -340,22 +382,21 @@ test.each([false, true])(
   (updateRequired) => {
     state.updateRequired = updateRequired;
     render(<Content />);
-    expect(screen.getByRole("alert")).toBeTruthy();
-    expect(screen.getByText("Profile editor")).toBeTruthy();
+    // A pending Renderer update opens first, without locking the other tabs.
     expect(Boolean(screen.queryByText("MAKO Renderer update required"))).toBe(
       updateRequired,
     );
+    openProfiles();
+    expect(screen.getByRole("alert")).toBeTruthy();
+    expect(screen.getByText("Profile editor")).toBeTruthy();
     expect(
       screen
         .getByRole("tab", { name: "Frame-gen" })
         .getAttribute("aria-selected"),
     ).toBe("true");
-    expect(screen.getByTestId("configuration-groups").textContent).toBe(
-      "external-tools,manual-overrides",
-    );
     fireEvent.click(screen.getByRole("tab", { name: "Frame-gen" }));
     const frameGeneration = screen.getByRole("button", {
-      name: "Enable Frame-gen (Restart)",
+      name: "Enable Frame-gen",
     });
     expect((frameGeneration as HTMLButtonElement).disabled).toBe(false);
     expect(frameGeneration.getAttribute("aria-pressed")).toBe("true");
@@ -368,7 +409,7 @@ test.each([false, true])(
 
     fireEvent.click(screen.getByRole("tab", { name: "Scaling" }));
     const scaling = screen.getByRole("button", {
-      name: "Enable Scaling (Restart) Experimental",
+      name: "Enable Scaling Experimental",
     });
     expect((scaling as HTMLButtonElement).disabled).toBe(false);
     fireEvent.click(scaling);
@@ -384,9 +425,13 @@ test.each([false, true])(
       "external_vulkan_layer",
       "vkbasalt",
     );
-    expect(screen.getByTestId("configuration-groups").textContent).toBe(
-      "external-tools,manual-overrides",
-    );
+    expect(screen.queryByTestId("configuration-groups")).toBeNull();
+    fireEvent.click(screen.getByRole("tab", { name: "Tweaks" }));
+    expect(
+      screen
+        .getAllByTestId("configuration-groups")
+        .map((groups) => groups.textContent),
+    ).toEqual(["compatibility", "external-tools,manual-overrides"]);
   },
 );
 
@@ -406,6 +451,7 @@ test("first installation immediately unlocks the editor without Lossless Scaling
   expect(screen.queryByText("Profile editor")).toBeNull();
   state.installed = true;
   rerender(<Content />);
+  openProfiles();
   expect(screen.getByText("Profile editor")).toBeTruthy();
   expect(
     screen.getByRole("tablist", { name: "Image Processing" }),

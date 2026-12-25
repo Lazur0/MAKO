@@ -12,6 +12,8 @@ interface ProfileSessionOptions {
   syncCurrentProfile: (appId?: string) => Promise<ProfileResult>;
   // Shown until the first sync; restorePanel() checks it is the same app.
   restored?: SessionSnapshot | null;
+  /** The running game's new profile is being saved and opened elsewhere. */
+  isSelectionHeld?: () => boolean;
 }
 
 /**
@@ -29,6 +31,7 @@ export function useProfileSession({
   loadProfileConfig,
   syncCurrentProfile,
   restored,
+  isSelectionHeld,
 }: ProfileSessionOptions) {
   const [mainRunningApp, setMainRunningApp] = useState<AppOverview | undefined>(
     () =>
@@ -71,6 +74,7 @@ export function useProfileSession({
         );
         if (
           !cancelled &&
+          !isSelectionHeld?.() &&
           result.success &&
           selectionRevision === selectionRevisionRef.current
         ) {
@@ -144,7 +148,7 @@ export function useProfileSession({
       cancelled = true;
       clearInterval(interval);
     };
-  }, [loadProfileConfig, syncCurrentProfile]);
+  }, [isSelectionHeld, loadProfileConfig, syncCurrentProfile]);
 
   const selectEditingProfile = useCallback((profileName: string) => {
     selectionRevisionRef.current += 1;

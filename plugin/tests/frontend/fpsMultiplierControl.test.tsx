@@ -8,9 +8,10 @@ import {
 } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
-const navigationChildTakeFocus = vi.hoisted(() => vi.fn());
-
 vi.mock("@decky/ui", () => ({
+  Focusable: ({ children }: { children: React.ReactNode }) => (
+    <div>{children}</div>
+  ),
   Dropdown: ({
     rgOptions,
     selectedOption,
@@ -22,16 +23,19 @@ vi.mock("@decky/ui", () => ({
   }) => (
     <button
       data-testid={
-        rgOptions[0]?.data === "mako-fg" ? "fg-model-dropdown" : rgOptions[0]?.data === "fixed"
-          ? "frame-generation-type-dropdown" : rgOptions[0]?.data === "auto"
-          ? "real-frame-priority-dropdown"
-          : rgOptions.some((option) => option.data === "extra-performance")
-            ? "mako-fg-mode-dropdown"
-            : rgOptions.some((option) => option.data === "mouse")
-              ? "fg-camera-input-dropdown"
-              : rgOptions.some((option) => option.data === "wasd")
-                ? "fg-movement-input-dropdown"
-                : "gamescope-vrr-dropdown"
+        rgOptions[0]?.data === "mako-fg"
+          ? "fg-model-dropdown"
+          : rgOptions[0]?.data === "fixed"
+            ? "frame-generation-type-dropdown"
+            : rgOptions[0]?.data === "auto"
+              ? "real-frame-priority-dropdown"
+              : rgOptions.some((option) => option.data === "extra-performance")
+                ? "mako-fg-mode-dropdown"
+                : rgOptions.some((option) => option.data === "mouse")
+                  ? "fg-camera-input-dropdown"
+                  : rgOptions.some((option) => option.data === "wasd")
+                    ? "fg-movement-input-dropdown"
+                    : "gamescope-vrr-dropdown"
       }
       data-options={JSON.stringify(rgOptions.map((option) => option.data))}
       data-labels={JSON.stringify(rgOptions.map((option) => option.label))}
@@ -103,11 +107,9 @@ vi.mock("@decky/ui", () => ({
     min,
     max,
     step,
-    validValues,
     notchCount,
+    notchLabels,
     notchTicksVisible,
-    className,
-    navRef,
     onChange,
   }: {
     label: React.ReactNode;
@@ -117,80 +119,49 @@ vi.mock("@decky/ui", () => ({
     min?: number;
     max?: number;
     step?: number;
-    validValues?: "steps" | "range" | ((value: number) => boolean);
     notchCount?: number;
+    notchLabels?: { notchIndex: number; label: string; value: number }[];
     notchTicksVisible?: boolean;
-    className?: string;
-    navRef?: React.MutableRefObject<{
-      BFocusWithin(): boolean;
-      ChildTakeFocus(): boolean;
-      TakeFocus(): boolean;
-    } | null>;
     onChange?: (value: number) => void;
   }) => {
-    const mountedValue = React.useRef(value);
-    const container = React.useRef<HTMLDivElement>(null);
-    const stalePausedInstance = value === 0 && mountedValue.current !== 0;
-    React.useLayoutEffect(() => {
-      if (!navRef) return;
-      navRef.current = {
-        BFocusWithin: () =>
-          Boolean(
-            container.current?.contains(
-              container.current.ownerDocument.activeElement,
-            ),
-          ),
-        ChildTakeFocus: () => {
-          navigationChildTakeFocus();
-          container.current?.focus();
-          return true;
-        },
-        TakeFocus: () => false,
-      };
-      return () => {
-        navRef.current = null;
-      };
-    }, [navRef]);
     return (
       <div
-        ref={container}
         role="slider"
         tabIndex={disabled ? -1 : 0}
         aria-disabled={disabled}
-        className={className}
         data-slider-field="true"
         data-value={value}
-        data-mounted-value={mountedValue.current}
         data-min={min}
         data-max={max}
         data-step={step}
-        data-valid-values={
-          typeof validValues === "string" ? validValues : "callback"
-        }
         data-notch-count={notchCount}
+        data-notch-labels={notchLabels?.map(({ label }) => label).join(" ")}
         data-notch-ticks-visible={String(Boolean(notchTicksVisible))}
       >
         {description}
         <span>{label}</span>
-        <button disabled={disabled} onClick={() => onChange?.(0)}>
-          Set 0x
+        <button disabled={disabled} onClick={() => onChange?.(1)}>
+          Set OFF
         </button>
         <button
           disabled={disabled}
           onClick={() => {
-            if (!stalePausedInstance) onChange?.(value + 1);
+            onChange?.(value + 1);
           }}
         >
           D-pad right
         </button>
-        <button disabled={disabled} onClick={() => onChange?.(4)}>
-          Set 5x
+        <button disabled={disabled} onClick={() => onChange?.(6)}>
+          Set 6x
         </button>
       </div>
     );
   },
 }));
 vi.mock("../../src/components/MakoUi", () => ({
+  MakoFocusable: ({ children }: { children: import("react").ReactNode }) => (
+    <div>{children}</div>
+  ),
   MakoRevealed: ({ children }: { children: import("react").ReactNode }) => (
     <div data-mako-revealed="true">{children}</div>
   ),
@@ -229,43 +200,163 @@ import { getDefaults } from "../../src/config/configSchema";
 
 afterEach(() => {
   cleanup();
-  navigationChildTakeFocus.mockClear();
 });
 
 describe("Frame Generation controls", () => {
-  test("one model picker selects MAKO FG, LSFG 3.1 Quality, LSFG 3.1 Performance or LSFG 4.0", () => {
+  test("one model picker selects MAKO FG, LSFG 3.1 or LSFG 4.0", () => {
     window.SP_REACT = React;
     const onConfigUpdate = vi.fn(async () => undefined);
-    const props = {config: {...getDefaults(), frame_generation_model: "lossless-scaling"}, onConfigChange: vi.fn(), onConfigUpdate};
-    const {rerender} = render(<FpsMultiplierControl {...props} />);
+    const props = {
+      config: { ...getDefaults(), frame_generation_model: "lossless-scaling" },
+      onConfigChange: vi.fn(),
+      onConfigUpdate,
+    };
+    const { rerender } = render(<FpsMultiplierControl {...props} />);
     const picker = () => screen.getByTestId("fg-model-dropdown");
     expect(picker().getAttribute("data-options")).toBe(
-      JSON.stringify(["mako-fg", "lsfg-4.0", "lsfg-quality", "lsfg-performance"]),
+      JSON.stringify(["mako-fg", "lsfg-4.0", "lsfg-3.1"]),
     );
     expect(picker().getAttribute("data-labels")).toBe(
-      JSON.stringify(["MAKO FG", "LSFG 4.0", "LSFG 3.1 Quality", "LSFG 3.1 Performance"]),
+      JSON.stringify(["MAKO FG", "LSFG 4.0", "LSFG 3.1"]),
     );
-    expect(picker().textContent).toBe("LSFG 3.1 Quality");
+    expect(picker().textContent).toBe("LSFG 3.1");
     expect(screen.queryByText("Lighter FG Model")).toBeNull();
     fireEvent.click(picker());
-    expect(onConfigUpdate).toHaveBeenCalledWith({frame_generation_model: "mako-fg"});
+    expect(onConfigUpdate).toHaveBeenCalledWith({
+      frame_generation_model: "mako-fg",
+    });
     expect(props.onConfigChange).not.toHaveBeenCalled();
 
-    rerender(<FpsMultiplierControl {...props} config={{...props.config, performance_mode: true}} />);
-    expect(picker().textContent).toBe("LSFG 3.1 Performance");
-    rerender(<FpsMultiplierControl {...props} config={{...props.config, lsfg_model: "lsfg-4.0", performance_mode: true}} />);
+    rerender(
+      <FpsMultiplierControl
+        {...props}
+        config={{ ...props.config, performance_mode: true }}
+      />,
+    );
+    expect(picker().textContent).toBe("LSFG 3.1");
+    rerender(
+      <FpsMultiplierControl
+        {...props}
+        config={{
+          ...props.config,
+          lsfg_model: "lsfg-4.0",
+          performance_mode: true,
+        }}
+      />,
+    );
     expect(picker().textContent).toBe("LSFG 4.0");
     // MAKO FG-only options stay hidden while LSFG 4.0 is selected.
     expect(screen.queryByTestId("mako-fg-mode-dropdown")).toBeNull();
-    rerender(<FpsMultiplierControl {...props} config={{...props.config, frame_generation_model: "mako-fg", performance_mode: true}} />);
-    expect(picker().textContent).toBe("MAKO FG");
-    rerender(<FpsMultiplierControl {...props} config={{...props.config, ultra_performance: true}} />);
-    expect(picker().getAttribute("data-options")).toBe(
-      JSON.stringify(["mako-fg", "lsfg-4.0", "lsfg-performance"]),
+    rerender(
+      <FpsMultiplierControl
+        {...props}
+        config={{
+          ...props.config,
+          frame_generation_model: "mako-fg",
+          performance_mode: true,
+        }}
+      />,
     );
-    expect(picker().textContent).toBe("LSFG 3.1 Performance");
-    rerender(<FpsMultiplierControl {...props} config={{...props.config, ultra_performance: true, lsfg_model: "lsfg-4.0"}} />);
+    expect(picker().textContent).toBe("MAKO FG");
+    rerender(
+      <FpsMultiplierControl
+        {...props}
+        config={{ ...props.config, ultra_performance: true }}
+      />,
+    );
+    expect(picker().getAttribute("data-options")).toBe(
+      JSON.stringify(["mako-fg", "lsfg-4.0", "lsfg-3.1"]),
+    );
+    expect(picker().textContent).toBe("LSFG 3.1");
+    rerender(
+      <FpsMultiplierControl
+        {...props}
+        config={{
+          ...props.config,
+          ultra_performance: true,
+          lsfg_model: "lsfg-4.0",
+        }}
+      />,
+    );
     expect(picker().textContent).toBe("LSFG 4.0");
+  });
+  test("Performance Mode is a live switch shown only with LSFG 3.1", () => {
+    window.SP_REACT = React;
+    const onConfigChange = vi.fn(async () => undefined);
+    const onConfigUpdate = vi.fn(async () => undefined);
+    const lsfg = {
+      ...getDefaults(),
+      frame_generation_model: "lossless-scaling",
+    };
+    const editor = (changes: object) => (
+      <FpsMultiplierControl
+        config={{ ...lsfg, ...changes }}
+        onConfigChange={onConfigChange}
+        onConfigUpdate={onConfigUpdate}
+      />
+    );
+    const { rerender } = render(editor({}));
+    const toggle = () =>
+      screen.getByText<HTMLButtonElement>("Performance Mode");
+    expect(toggle().dataset.checked).toBe("false");
+    fireEvent.click(toggle());
+    expect(onConfigChange).toHaveBeenCalledExactlyOnceWith(
+      "performance_mode",
+      true,
+    );
+    // Only the live field changes, so no restart-bound model field is written.
+    expect(onConfigUpdate).not.toHaveBeenCalled();
+    rerender(editor({ performance_mode: true }));
+    expect(toggle().dataset.checked).toBe("true");
+    fireEvent.click(toggle());
+    expect(onConfigChange).toHaveBeenLastCalledWith("performance_mode", false);
+    rerender(editor({ ultra_performance: true }));
+    expect(toggle().dataset.checked).toBe("true");
+    expect(toggle().disabled).toBe(true);
+    rerender(editor({ lsfg_model: "lsfg-4.0" }));
+    expect(screen.queryByText("Performance Mode")).toBeNull();
+    rerender(editor({ frame_generation_model: "mako-fg" }));
+    expect(screen.queryByText("Performance Mode")).toBeNull();
+  });
+  test("Flow Scale sits between the model picker and Performance Mode", () => {
+    window.SP_REACT = React;
+    const onConfigChange = vi.fn(async () => undefined);
+    const editor = (changes: object) => (
+      <FpsMultiplierControl
+        config={{
+          ...getDefaults(),
+          frame_generation_model: "lossless-scaling",
+          flow_scale: 0.75,
+          ...changes,
+        }}
+        onConfigChange={onConfigChange}
+        onConfigUpdate={vi.fn(async () => undefined)}
+      />
+    );
+    const { rerender } = render(editor({}));
+    const slider = (percent: number) =>
+      screen
+        .getByText(`Flow Scale (${percent}%)`)
+        .closest<HTMLElement>('[role="slider"]')!;
+    const follows = (first: Element, second: Element) =>
+      expect(
+        first.compareDocumentPosition(second) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    follows(screen.getByTestId("fg-model-dropdown"), slider(75));
+    follows(slider(75), screen.getByText("Performance Mode"));
+    expect(slider(75).tabIndex).toBe(0);
+    // Ultra Performance locks it at the model's own preset.
+    rerender(editor({ ultra_performance: true }));
+    expect(slider(70).tabIndex).toBe(-1);
+    rerender(
+      editor({ ultra_performance: true, frame_generation_model: "mako-fg" }),
+    );
+    expect(slider(60).tabIndex).toBe(-1);
+    rerender(editor({ frame_generation_model: "mako-fg" }));
+    expect(slider(75).tabIndex).toBe(0);
+    rerender(editor({ frame_generation_provisioned: false }));
+    expect(screen.queryByText(/^Flow Scale/)).toBeNull();
   });
   test("keeps LSFG selectable and warns above the picker while MAKO FG runs instead", () => {
     window.SP_REACT = React;
@@ -304,9 +395,9 @@ describe("Frame Generation controls", () => {
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     expect(picker.getAttribute("data-options")).toBe(
-      JSON.stringify(["mako-fg", "lsfg-4.0", "lsfg-quality", "lsfg-performance"]),
+      JSON.stringify(["mako-fg", "lsfg-4.0", "lsfg-3.1"]),
     );
-    expect(picker.textContent).toBe("LSFG 3.1 Performance");
+    expect(picker.textContent).toBe("LSFG 3.1");
     expect(onConfigUpdate).not.toHaveBeenCalled();
     rerender(
       <FpsMultiplierControl
@@ -399,11 +490,14 @@ describe("Frame Generation controls", () => {
     expect(screen.queryByText("Match Display Refresh Rate")).toBeNull();
   });
 
-  test("shows one 0x-capable multiplier slider for the selected mode", () => {
+  test("shows one pausable multiplier slider for the selected mode", () => {
     window.SP_REACT = React;
     const onConfigChange = vi.fn(async () => undefined);
     const onConfigUpdate = vi.fn(async () => undefined);
-    const defaults = { ...getDefaults(), frame_generation_model: "lossless-scaling" };
+    const defaults = {
+      ...getDefaults(),
+      frame_generation_model: "lossless-scaling",
+    };
     const { rerender } = render(
       <FpsMultiplierControl
         config={{ ...defaults, adaptive: false }}
@@ -424,17 +518,23 @@ describe("Frame Generation controls", () => {
     expect(generationType.textContent).toBe("Fixed");
     expect(screen.queryByText(/^Real FPS/)).toBeNull();
     const fixedMultiplierField = screen
-      .getByText("Fixed Multiplier (2x)")
+      .getByText("FPS Multiplier · 2x")
       .closest<HTMLElement>('[data-slider-field="true"]');
     expect(fixedMultiplierField).toBeTruthy();
-    expect(fixedMultiplierField?.closest('[data-mako-revealed="true"]')).toBeTruthy();
-    expect(fixedMultiplierField?.getAttribute("data-value")).toBe("1");
-    expect(fixedMultiplierField?.getAttribute("data-min")).toBe("0");
-    expect(fixedMultiplierField?.getAttribute("data-max")).toBe("4");
-    expect(fixedMultiplierField?.getAttribute("data-valid-values")).toBe(
-      "steps",
+    // The switch that loads Frame Generation leads, then the multiplier.
+    expect(screen.getAllByRole("slider")[0]).toBe(fixedMultiplierField);
+    expect(
+      fixedMultiplierField!.compareDocumentPosition(
+        screen.getByText("Enable Frame-gen"),
+      ) & Node.DOCUMENT_POSITION_PRECEDING,
+    ).toBeTruthy();
+    expect(fixedMultiplierField?.getAttribute("data-value")).toBe("2");
+    expect(fixedMultiplierField?.getAttribute("data-min")).toBe("1");
+    expect(fixedMultiplierField?.getAttribute("data-max")).toBe("6");
+    expect(fixedMultiplierField?.getAttribute("data-notch-labels")).toBe(
+      "OFF 2X 3X 4X 5X 6X",
     );
-    expect(fixedMultiplierField?.getAttribute("data-notch-count")).toBe("5");
+    expect(fixedMultiplierField?.getAttribute("data-notch-count")).toBe("6");
     expect(fixedMultiplierField?.getAttribute("data-notch-ticks-visible")).toBe(
       "true",
     );
@@ -442,7 +542,7 @@ describe("Frame Generation controls", () => {
     const smoothCadence = screen.getByText("Smooth Cadence");
     expect(
       screen
-        .getByText("Fixed Multiplier (2x)")
+        .getByText("FPS Multiplier · 2x")
         .compareDocumentPosition(smoothCadence) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).not.toBe(0);
@@ -452,7 +552,7 @@ describe("Frame Generation controls", () => {
     ).not.toBe(0);
     expect(
       within(fixedMultiplierField as HTMLElement).getByText(
-        /2x–5x sets a constant output ratio/,
+        /2x–6x sets a constant output ratio/,
       ),
     ).toBeTruthy();
     expect(
@@ -465,11 +565,11 @@ describe("Frame Generation controls", () => {
     ).toBeNull();
     expect(screen.queryByText(/may require a restart/)).toBeNull();
     fireEvent.click(
-      within(fixedMultiplierField as HTMLElement).getByText("Set 5x"),
+      within(fixedMultiplierField as HTMLElement).getByText("Set 6x"),
     );
     expect(onConfigUpdate).toHaveBeenCalledWith({
       frame_generation_enabled: true,
-      multiplier: 5,
+      multiplier: 6,
     });
 
     rerender(
@@ -491,10 +591,10 @@ describe("Frame Generation controls", () => {
       screen.queryByText(/MAKO prepares and swaps private resources live/),
     ).toBeNull();
     const adaptiveMultiplierField = screen
-      .getByText("Maximum Adaptive Multiplier (3x)")
+      .getByText("Maximum Adaptive Multiplier · 3x")
       .closest<HTMLElement>('[data-slider-field="true"]');
     expect(adaptiveMultiplierField).toBeTruthy();
-    expect(screen.queryByText(/Fixed Multiplier/)).toBeNull();
+    expect(screen.queryByText(/FPS Multiplier/)).toBeNull();
     expect(
       screen.getByText(
         "Overrides Real FPS Limit. Cannot be combined with Fractional Adaptive or Dynamic Cadence Recovery.",
@@ -503,19 +603,19 @@ describe("Frame Generation controls", () => {
     expect(
       within(adaptiveMultiplierField as HTMLElement).getByText(
         /interpolation ceiling, not a fixed ratio/,
-      ).style.paddingBottom,
-    ).toBe("2px");
+      ),
+    ).toBeTruthy();
     expect(
       within(adaptiveMultiplierField as HTMLElement).getByText(
         /Set it only as high as needed to reach Target FPS/,
       ),
     ).toBeTruthy();
     fireEvent.click(
-      within(adaptiveMultiplierField as HTMLElement).getByText("Set 5x"),
+      within(adaptiveMultiplierField as HTMLElement).getByText("Set 6x"),
     );
     expect(onConfigUpdate).toHaveBeenLastCalledWith({
       frame_generation_enabled: true,
-      adaptive_max_multiplier: 5,
+      adaptive_max_multiplier: 6,
     });
   });
 
@@ -531,13 +631,21 @@ describe("Frame Generation controls", () => {
     expect(
       screen.getByTestId("mako-fg-mode-dropdown").getAttribute("data-options"),
     ).toBe(
-      JSON.stringify(["quality", "balanced", "performance", "extra-performance"]),
+      JSON.stringify([
+        "quality",
+        "balanced",
+        "performance",
+        "extra-performance",
+      ]),
     );
     fireEvent.click(screen.getByTestId("mako-fg-mode-dropdown"));
     expect(onConfigChange).toHaveBeenCalledWith("mako_fg_mode", "performance");
     rerender(
       <FpsMultiplierControl
-        config={{ ...getDefaults(), frame_generation_model: "lossless-scaling" }}
+        config={{
+          ...getDefaults(),
+          frame_generation_model: "lossless-scaling",
+        }}
         {...props}
       />,
     );
@@ -550,29 +658,39 @@ describe("Frame Generation controls", () => {
     const onConfigUpdate = vi.fn(async () => undefined);
     const editor = (level: string) => (
       <FpsMultiplierControl
-        config={{ ...getDefaults(), frame_generation_model: "mako-fg", fg_motion_boost: level }}
+        config={{
+          ...getDefaults(),
+          frame_generation_model: "mako-fg",
+          fg_motion_boost: level,
+        }}
         onConfigChange={onConfigChange}
         onConfigUpdate={onConfigUpdate}
       />
     );
     const { rerender } = render(editor("extreme"));
     const slider = (label: string) =>
-      screen.getByText(`Motion Boost (${label})`).closest<HTMLElement>('[role="slider"]')!;
-    const zero = within(slider("Extreme")).getByText("Set 0x");
+      screen
+        .getByText(`Motion Boost · ${label}`)
+        .closest<HTMLElement>('[role="slider"]')!;
+    const zero = within(slider("Extreme")).getByText("Set OFF");
     zero.focus();
     fireEvent.click(zero);
     expect(onConfigChange).toHaveBeenLastCalledWith("fg_motion_boost", "off");
     rerender(editor("off"));
     expect(slider("Off").contains(document.activeElement)).toBe(true);
-    for (const [label, value] of [["Off", "medium"], ["Medium", "strong"], ["Strong", "extreme"]]) {
+    for (const [label, value] of [
+      ["Off", "medium"],
+      ["Medium", "strong"],
+      ["Strong", "extreme"],
+    ]) {
       fireEvent.click(within(slider(label)).getByText("D-pad right"));
       expect(onConfigChange).toHaveBeenLastCalledWith("fg_motion_boost", value);
       rerender(editor(value));
     }
-    expect(slider("Extreme").dataset.value).toBe("3");
+    expect(slider("Extreme").dataset.value).toBe("4");
     expect(onConfigUpdate).not.toHaveBeenCalled();
     rerender(editor("mild"));
-    expect(slider("Medium").dataset.value).toBe("1");
+    expect(slider("Medium").dataset.value).toBe("2");
   });
 
   test("offers optional MAKO FG camera and movement controls", () => {
@@ -588,13 +706,17 @@ describe("Frame Generation controls", () => {
     );
     const camera = screen.getByTestId("fg-camera-input-dropdown");
     const movement = screen.getByTestId("fg-movement-input-dropdown");
-    const boost = screen.getByText("Motion Boost (Off)").closest<HTMLElement>('[role="slider"]')!;
-    expect(camera.compareDocumentPosition(boost) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(boost.dataset.value).toBe("0");
-    expect(boost.dataset.min).toBe("0");
-    expect(boost.dataset.max).toBe("3");
+    const boost = screen
+      .getByText("Motion Boost · Off")
+      .closest<HTMLElement>('[role="slider"]')!;
+    expect(
+      camera.compareDocumentPosition(boost) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(boost.dataset.value).toBe("1");
+    expect(boost.dataset.min).toBe("1");
+    expect(boost.dataset.max).toBe("4");
     expect(boost.dataset.step).toBe("1");
-    expect(boost.dataset.validValues).toBe("steps");
+    expect(boost.dataset.notchLabels).toBe("Off Medium Strong Extreme");
     expect(boost.dataset.notchCount).toBe("4");
     expect(boost.dataset.notchTicksVisible).toBe("true");
     fireEvent.click(within(boost).getByText("D-pad right"));
@@ -623,7 +745,10 @@ describe("Frame Generation controls", () => {
       expect(labels.slice(0, 3)).toEqual(["Off", "Left stick", "Right stick"]);
     }
     fireEvent.click(camera);
-    expect(onConfigChange).toHaveBeenCalledWith("fg_camera_input", "right-stick");
+    expect(onConfigChange).toHaveBeenCalledWith(
+      "fg_camera_input",
+      "right-stick",
+    );
     fireEvent.click(movement);
     expect(onConfigChange).toHaveBeenCalledWith(
       "fg_movement_input",
@@ -642,7 +767,7 @@ describe("Frame Generation controls", () => {
         onConfigUpdate={onConfigUpdate}
       />,
     );
-    expect(screen.getByText("Motion Boost (Extreme)")).toBeTruthy();
+    expect(screen.getByText("Motion Boost · Extreme")).toBeTruthy();
     expect(screen.getByTestId("fg-camera-input-dropdown").textContent).toBe(
       "Mouse",
     );
@@ -651,7 +776,10 @@ describe("Frame Generation controls", () => {
     );
     rerender(
       <FpsMultiplierControl
-        config={{ ...getDefaults(), frame_generation_model: "lossless-scaling" }}
+        config={{
+          ...getDefaults(),
+          frame_generation_model: "lossless-scaling",
+        }}
         onConfigChange={onConfigChange}
         onConfigUpdate={onConfigUpdate}
       />,
@@ -661,7 +789,7 @@ describe("Frame Generation controls", () => {
     expect(screen.queryByTestId("fg-movement-input-dropdown")).toBeNull();
   });
 
-  test("uses 0x as the live generation switch without collapsing saved controls", () => {
+  test("uses OFF as the live generation switch without collapsing saved controls", () => {
     window.SP_REACT = React;
     const config = {
       ...getDefaults(),
@@ -681,12 +809,12 @@ describe("Frame Generation controls", () => {
     );
 
     expect(
-      screen
-        .getByText("Enable Frame-gen (Restart)")
-        .getAttribute("data-checked"),
+      screen.getByText("Enable Frame-gen").getAttribute("data-checked"),
     ).toBe("true");
     expect(
-      screen.getByText(/Enable before launch to load Frame Generation/),
+      screen.getByText(
+        /Turns Frame Generation on or off, also while the game runs/,
+      ),
     ).toBeTruthy();
     expect(
       screen.getByTestId("frame-generation-type-dropdown").textContent,
@@ -699,7 +827,9 @@ describe("Frame Generation controls", () => {
         if (node.getAttribute("data-mako-revealed") === "true") levels += 1;
       return levels;
     };
-    expect(revealedLevels(screen.getByTestId("frame-generation-type-dropdown"))).toBe(0);
+    expect(
+      revealedLevels(screen.getByTestId("frame-generation-type-dropdown")),
+    ).toBe(0);
     expect(revealedLevels(screen.getByText("Real Frame Priority"))).toBe(2);
     expect(revealedLevels(screen.getByText("Gamescope VRR"))).toBe(0);
     expect(screen.getByText("Gamescope VRR")).toBeTruthy();
@@ -735,10 +865,10 @@ describe("Frame Generation controls", () => {
     });
     expect(screen.getByText(/Target FPS \(90\)$/)).toBeTruthy();
     const pausedAdaptiveMultiplier = screen
-      .getByText("Maximum Adaptive Multiplier (0x)")
+      .getByText("Maximum Adaptive Multiplier · OFF")
       .closest<HTMLElement>('[data-slider-field="true"]');
-    expect(pausedAdaptiveMultiplier?.getAttribute("data-value")).toBe("0");
-    expect(screen.queryByText(/Fixed Multiplier/)).toBeNull();
+    expect(pausedAdaptiveMultiplier?.getAttribute("data-value")).toBe("1");
+    expect(screen.queryByText(/FPS Multiplier/)).toBeNull();
 
     fireEvent.click(
       within(pausedAdaptiveMultiplier as HTMLElement).getByText("D-pad right"),
@@ -748,11 +878,11 @@ describe("Frame Generation controls", () => {
       adaptive_max_multiplier: 2,
     });
     fireEvent.click(
-      within(pausedAdaptiveMultiplier as HTMLElement).getByText("Set 5x"),
+      within(pausedAdaptiveMultiplier as HTMLElement).getByText("Set 6x"),
     );
     expect(onConfigUpdate).toHaveBeenCalledWith({
       frame_generation_enabled: true,
-      adaptive_max_multiplier: 5,
+      adaptive_max_multiplier: 6,
     });
 
     rerender(
@@ -767,11 +897,11 @@ describe("Frame Generation controls", () => {
       screen.getByTestId("frame-generation-type-dropdown").textContent,
     ).toBe("Adaptive");
     const activeAdaptiveMultiplier = screen
-      .getByText("Maximum Adaptive Multiplier (3x)")
+      .getByText("Maximum Adaptive Multiplier · 3x")
       .closest<HTMLElement>('[data-slider-field="true"]');
     expect(screen.getByText(/Target FPS \(90\)$/)).toBeTruthy();
     fireEvent.click(
-      within(activeAdaptiveMultiplier as HTMLElement).getByText("Set 0x"),
+      within(activeAdaptiveMultiplier as HTMLElement).getByText("Set OFF"),
     );
     expect(onConfigChange).toHaveBeenLastCalledWith(
       "frame_generation_enabled",
@@ -817,7 +947,7 @@ describe("Frame Generation controls", () => {
     ).toBeTruthy();
   });
 
-  test("remounts Fixed at 0x and restores active slider input", () => {
+  test("pauses at OFF and resumes from the same slider", () => {
     window.SP_REACT = React;
     const onConfigChange = vi.fn(async () => undefined);
     const onConfigUpdate = vi.fn(async () => undefined);
@@ -835,8 +965,10 @@ describe("Frame Generation controls", () => {
       />,
     );
 
-    const multiplier = screen.getByText("Fixed Multiplier (2x)").closest<HTMLElement>('[role="slider"]')!;
-    const setZero = within(multiplier).getByText("Set 0x");
+    const multiplier = screen
+      .getByText("FPS Multiplier · 2x")
+      .closest<HTMLElement>('[role="slider"]')!;
+    const setZero = within(multiplier).getByText("Set OFF");
     setZero.focus();
     fireEvent.click(setZero);
     expect(onConfigChange).toHaveBeenCalledWith(
@@ -852,11 +984,11 @@ describe("Frame Generation controls", () => {
     );
 
     const pausedMultiplier = screen
-      .getByText("Fixed Multiplier (0x)")
+      .getByText("FPS Multiplier · OFF")
       .closest<HTMLElement>('[data-slider-field="true"]');
     expect(pausedMultiplier).toBeTruthy();
-    expect(pausedMultiplier?.getAttribute("data-mounted-value")).toBe("0");
-    expect(navigationChildTakeFocus).toHaveBeenCalledTimes(1);
+    expect(pausedMultiplier).toBe(multiplier);
+    expect(pausedMultiplier?.getAttribute("data-value")).toBe("1");
     expect(pausedMultiplier?.contains(document.activeElement)).toBe(true);
     const dpadRight = within(pausedMultiplier!).getByText("D-pad right");
     dpadRight.focus();
@@ -873,9 +1005,8 @@ describe("Frame Generation controls", () => {
       />,
     );
     const resumedMultiplier = screen
-      .getByText("Fixed Multiplier (2x)")
+      .getByText("FPS Multiplier · 2x")
       .closest<HTMLElement>('[data-slider-field="true"]');
-    expect(navigationChildTakeFocus).toHaveBeenCalledTimes(2);
     expect(resumedMultiplier?.contains(document.activeElement)).toBe(true);
   });
 
@@ -895,11 +1026,11 @@ describe("Frame Generation controls", () => {
       />,
     );
 
-    const provision = screen.getByText("Enable Frame-gen (Restart)");
+    const provision = screen.getByText("Enable Frame-gen");
     expect(provision.getAttribute("data-checked")).toBe("false");
     expect(provision.getAttribute("data-bottom-separator")).toBe("none");
     expect(screen.queryByText("Frame Generation Type")).toBeNull();
-    expect(screen.queryByText(/Fixed Multiplier/)).toBeNull();
+    expect(screen.queryByText(/FPS Multiplier/)).toBeNull();
     expect(screen.queryByText(/Maximum Adaptive Multiplier/)).toBeNull();
     expect(
       screen.queryByText(
@@ -961,7 +1092,7 @@ describe("Frame Generation controls", () => {
     expect(
       screen.getByTestId("frame-generation-type-dropdown").textContent,
     ).toBe("Partitioned");
-    expect(screen.queryByText(/Fixed Multiplier/)).toBeNull();
+    expect(screen.queryByText(/FPS Multiplier/)).toBeNull();
     expect(screen.queryByText(/Target FPS/)).toBeNull();
     const realFps = screen
       .getByText("Real FPS (50 · 2.4x)")
@@ -976,18 +1107,24 @@ describe("Frame Generation controls", () => {
     expect(split).toBeTruthy();
     expect(realFps?.closest('[data-mako-revealed="true"]')).toBeTruthy();
     expect(within(split as HTMLElement).getByText("50 real")).toBeTruthy();
-    expect(within(split as HTMLElement).getByText("up to 3x assuming 120 Hz")).toBeTruthy();
+    expect(
+      within(split as HTMLElement).getByText("up to 3x assuming 120 Hz"),
+    ).toBeTruthy();
     expect(within(split as HTMLElement).getByText("70 generated")).toBeTruthy();
     // Every real frame gets one generated frame and 20 get a second, each slot in its own colour.
     const pieces = [
-      ...(split as HTMLElement).querySelectorAll<HTMLElement>("[data-mako-partitioned-piece]"),
+      ...(split as HTMLElement).querySelectorAll<HTMLElement>(
+        "[data-mako-partitioned-piece]",
+      ),
     ];
-    expect(pieces.map((piece) => piece.getAttribute("data-mako-partitioned-piece"))).toEqual([
-      "real",
-      "slot-1",
-      "slot-2",
+    expect(
+      pieces.map((piece) => piece.getAttribute("data-mako-partitioned-piece")),
+    ).toEqual(["real", "slot-1", "slot-2"]);
+    expect(pieces.map((piece) => piece.style.flexGrow)).toEqual([
+      "50",
+      "50",
+      "20",
     ]);
-    expect(pieces.map((piece) => piece.style.flexGrow)).toEqual(["50", "50", "20"]);
     expect(new Set(pieces.map((piece) => piece.style.background)).size).toBe(3);
     expect(screen.queryByText(/is lower and applies instead/)).toBeNull();
 
@@ -1021,21 +1158,31 @@ describe("Frame Generation controls", () => {
       .getByText("Real FPS (Paused)")
       .closest<HTMLElement>('[data-slider-field="true"]');
     expect(paused?.getAttribute("data-value")).toBe("97");
-    expect(within(paused as HTMLElement).getByText("Generation paused")).toBeTruthy();
     expect(
-      (paused as HTMLElement).querySelectorAll('[data-mako-partitioned-piece^="slot-"]'),
+      within(paused as HTMLElement).getByText("Generation paused"),
+    ).toBeTruthy();
+    expect(
+      (paused as HTMLElement).querySelectorAll(
+        '[data-mako-partitioned-piece^="slot-"]',
+      ),
     ).toHaveLength(0);
   });
 
   test("Partitioned's slider and bar agree on every split, with the bar always filling the display", () => {
     window.SP_REACT = React;
     const pieces = (container: HTMLElement) =>
-      [...container.querySelectorAll<HTMLElement>("[data-mako-partitioned-piece]")].map((piece) => [
+      [
+        ...container.querySelectorAll<HTMLElement>(
+          "[data-mako-partitioned-piece]",
+        ),
+      ].map((piece) => [
         piece.getAttribute("data-mako-partitioned-piece"),
         Number(piece.style.flexGrow),
       ]);
     const cases: { real: number; limit?: number; refresh?: number }[] = [
-      ...[24, 29, 30, 37, 40, 45, 50, 57, 60, 70, 89, 100, 119].map((real) => ({ real })),
+      ...[24, 29, 30, 37, 40, 45, 50, 57, 60, 70, 89, 100, 119].map((real) => ({
+        real,
+      })),
       { real: 60, limit: 45 },
       { real: 50, limit: 90 },
       { real: 45, refresh: 90 },
@@ -1064,12 +1211,20 @@ describe("Frame Generation controls", () => {
       const split = partitionedSplit(applied, multiplier, refresh);
       const expected = [
         ["real", applied],
-        ...partitionedSlots(split).map((count, index) => [`slot-${index + 1}`, count]),
+        ...partitionedSlots(split).map((count, index) => [
+          `slot-${index + 1}`,
+          count,
+        ]),
       ];
       // The handle sits on the stop for the real FPS the bar shows, and real plus generated pieces fill the refresh
       // rate.
       const first = Math.ceil(refresh / 5);
-      expect({ real, limit, refresh, value: slider?.getAttribute("data-value") }).toEqual({
+      expect({
+        real,
+        limit,
+        refresh,
+        value: slider?.getAttribute("data-value"),
+      }).toEqual({
         real,
         limit,
         refresh,
@@ -1081,14 +1236,22 @@ describe("Frame Generation controls", () => {
         refresh,
         pieces: expected,
       });
-      expect(expected.reduce((sum, [, count]) => sum + Number(count), 0)).toBe(refresh);
+      expect(expected.reduce((sum, [, count]) => sum + Number(count), 0)).toBe(
+        refresh,
+      );
       unmount();
     }
 
     // A multiplier saved before the split was re-picked shows the refresh slots it leaves empty.
     const { container } = render(
       <FpsMultiplierControl
-        config={{ ...getDefaults(), adaptive: false, multiplier: 2, partitioned_real_fps: 30, base_fps_cap: 0 }}
+        config={{
+          ...getDefaults(),
+          adaptive: false,
+          multiplier: 2,
+          partitioned_real_fps: 30,
+          base_fps_cap: 0,
+        }}
         onConfigChange={vi.fn(async () => undefined)}
         onConfigUpdate={vi.fn(async () => undefined)}
       />,
@@ -1121,7 +1284,9 @@ describe("Frame Generation controls", () => {
     );
     // Below the description text the bar gets more room than under the slider alone.
     expect(visibleSplit?.style.paddingTop).toBe("10px");
-    expect(screen.getByText(/Slide left for more generated frames/)).toBeTruthy();
+    expect(
+      screen.getByText(/Slide left for more generated frames/),
+    ).toBeTruthy();
     expect(screen.getByText(/is lower and applies instead/)).toBeTruthy();
     shown.unmount();
 
@@ -1141,8 +1306,12 @@ describe("Frame Generation controls", () => {
     expect(split?.style.paddingTop).toBe("6px");
     expect(within(split as HTMLElement).getByText("45 real")).toBeTruthy();
     expect(within(split as HTMLElement).getByText("75 generated")).toBeTruthy();
-    expect(within(split as HTMLElement).getByText("up to 3x assuming 120 Hz")).toBeTruthy();
-    expect(screen.queryByText(/Slide left for more generated frames/)).toBeNull();
+    expect(
+      within(split as HTMLElement).getByText("up to 3x assuming 120 Hz"),
+    ).toBeTruthy();
+    expect(
+      screen.queryByText(/Slide left for more generated frames/),
+    ).toBeNull();
     expect(screen.queryByText(/is lower and applies instead/)).toBeNull();
   });
 
@@ -1169,8 +1338,12 @@ describe("Frame Generation controls", () => {
     // 18 to 89, then 90.
     expect(realFps?.getAttribute("data-min")).toBe("1");
     expect(realFps?.getAttribute("data-max")).toBe("73");
-    expect(within(realFps as HTMLElement).getByText("up to 2x at 90 Hz")).toBeTruthy();
-    expect(within(realFps as HTMLElement).getByText("45 generated")).toBeTruthy();
+    expect(
+      within(realFps as HTMLElement).getByText("up to 2x at 90 Hz"),
+    ).toBeTruthy();
+    expect(
+      within(realFps as HTMLElement).getByText("45 generated"),
+    ).toBeTruthy();
     fireEvent.click(within(realFps as HTMLElement).getByText("D-pad right"));
     expect(onConfigUpdate).toHaveBeenLastCalledWith({
       frame_generation_enabled: true,
@@ -1183,7 +1356,12 @@ describe("Frame Generation controls", () => {
   test("Partitioned updates a 30 FPS preview when the game reports 90 Hz without rewriting the saved ceiling", () => {
     window.SP_REACT = React;
     const props = {
-      config: { ...getDefaults(), adaptive: false, multiplier: 4, partitioned_real_fps: 30 },
+      config: {
+        ...getDefaults(),
+        adaptive: false,
+        multiplier: 4,
+        partitioned_real_fps: 30,
+      },
       onConfigChange: vi.fn(),
       onConfigUpdate: vi.fn(),
     };
@@ -1195,35 +1373,54 @@ describe("Frame Generation controls", () => {
     expect(screen.getByText("up to 4x at 90 Hz")).toBeTruthy();
     expect(props.onConfigChange).not.toHaveBeenCalled();
     expect(props.onConfigUpdate).not.toHaveBeenCalled();
-    const slider = screen.getByText("Real FPS (30 · 3x)").closest<HTMLElement>('[role="slider"]')!;
+    const slider = screen
+      .getByText("Real FPS (30 · 3x)")
+      .closest<HTMLElement>('[role="slider"]')!;
     fireEvent.click(within(slider).getByText("D-pad right"));
-    expect(props.onConfigUpdate).toHaveBeenCalledWith(expect.objectContaining({
-      partitioned_real_fps: 31,
-      multiplier: 3,
-    }));
+    expect(props.onConfigUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        partitioned_real_fps: 31,
+        multiplier: 3,
+      }),
+    );
   });
 
   test("a Steam limit changes the slider range, counts and ratio without changing the profile", () => {
     window.SP_REACT = React;
     const props = {
-      config: { ...getDefaults(), adaptive: false, multiplier: 3, partitioned_real_fps: 30 },
+      config: {
+        ...getDefaults(),
+        adaptive: false,
+        multiplier: 3,
+        partitioned_real_fps: 30,
+      },
       onConfigChange: vi.fn(),
       onConfigUpdate: vi.fn(),
       displayRefreshHz: 90,
     };
-    const view = render(<FpsMultiplierControl {...props} partitionedOutputLimitFps={45} />);
+    const view = render(
+      <FpsMultiplierControl {...props} partitionedOutputLimitFps={45} />,
+    );
     expect(screen.getByText("Steam limit 45 FPS")).toBeTruthy();
-    expect(view.container.querySelector('[data-mako-partitioned-piece="unfilled"]')).toBeNull();
+    expect(
+      view.container.querySelector('[data-mako-partitioned-piece="unfilled"]'),
+    ).toBeNull();
     expect(screen.getByText("30 real")).toBeTruthy();
     expect(screen.getByText("15 generated")).toBeTruthy();
     expect(screen.getByText("Real FPS (30 · 1.5x)")).toBeTruthy();
-    view.rerender(<FpsMultiplierControl {...props} partitionedOutputLimitFps={20} />);
+    view.rerender(
+      <FpsMultiplierControl {...props} partitionedOutputLimitFps={20} />,
+    );
     expect(screen.getByText("20 real")).toBeTruthy();
     expect(screen.getByText("0 generated")).toBeTruthy();
-    const limited = screen.getByText("Real FPS (20 · 1x)").closest<HTMLElement>('[role="slider"]')!;
+    const limited = screen
+      .getByText("Real FPS (20 · 1x)")
+      .closest<HTMLElement>('[role="slider"]')!;
     expect(limited.dataset.value).toBe(limited.dataset.max);
     for (const limit of [90, null]) {
-      view.rerender(<FpsMultiplierControl {...props} partitionedOutputLimitFps={limit} />);
+      view.rerender(
+        <FpsMultiplierControl {...props} partitionedOutputLimitFps={limit} />,
+      );
       expect(screen.getByText("Real FPS (30 · 3x)")).toBeTruthy();
       expect(screen.getByText("30 real")).toBeTruthy();
       expect(screen.getByText("60 generated")).toBeTruthy();
@@ -1239,8 +1436,11 @@ describe("Frame Generation controls", () => {
     const editor = (real: number, steam: number | null, game = 90) => (
       <FpsMultiplierControl
         config={{
-          ...getDefaults(), adaptive: false, multiplier: 3,
-          partitioned_real_fps: real, base_fps_cap: game,
+          ...getDefaults(),
+          adaptive: false,
+          multiplier: 3,
+          partitioned_real_fps: real,
+          base_fps_cap: game,
         }}
         displayRefreshHz={120}
         partitionedOutputLimitFps={steam}
@@ -1255,26 +1455,37 @@ describe("Frame Generation controls", () => {
     expect(screen.getByText("Real FPS (60 · 1.5x)")).toBeTruthy();
     expect(screen.getByText("30 generated")).toBeTruthy();
     view.rerender(editor(45, 90));
-    const slider = screen.getByText("Real FPS (45 · 2x)").closest<HTMLElement>('[role="slider"]')!;
+    const slider = screen
+      .getByText("Real FPS (45 · 2x)")
+      .closest<HTMLElement>('[role="slider"]')!;
     expect(slider.dataset.max).toBe("73");
     expect(slider.dataset.value).toBe("28");
     expect(screen.getByText("45 real")).toBeTruthy();
     expect(screen.getByText("45 generated")).toBeTruthy();
     expect(screen.getByText("Steam limit 90 FPS")).toBeTruthy();
     expect(screen.queryByText(/120 Hz/)).toBeNull();
-    expect(view.container.querySelector('[data-mako-partitioned-piece="unfilled"]')).toBeNull();
+    expect(
+      view.container.querySelector('[data-mako-partitioned-piece="unfilled"]'),
+    ).toBeNull();
     expect(onConfigUpdate).not.toHaveBeenCalled();
     fireEvent.click(within(slider).getByText("D-pad right"));
-    expect(onConfigUpdate).toHaveBeenCalledWith(expect.objectContaining({
-      partitioned_real_fps: 46, multiplier: 3,
-    }));
+    expect(onConfigUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        partitioned_real_fps: 46,
+        multiplier: 3,
+      }),
+    );
     view.rerender(editor(50, 90, 40));
     expect(screen.getByText("40 real")).toBeTruthy();
     expect(screen.getByText("50 generated")).toBeTruthy();
-    expect(screen.getByText("Real FPS Limit (40 FPS) is lower and applies instead.")).toBeTruthy();
+    expect(
+      screen.getByText("Real FPS Limit (40 FPS) is lower and applies instead."),
+    ).toBeTruthy();
     view.rerender(editor(89, 90));
     fireEvent.click(within(slider).getByText("D-pad right"));
-    expect(onConfigUpdate).toHaveBeenLastCalledWith({ frame_generation_enabled: false });
+    expect(onConfigUpdate).toHaveBeenLastCalledWith({
+      frame_generation_enabled: false,
+    });
     view.rerender(editor(50, null));
     expect(screen.getByText("Real FPS (50 · 2.4x)")).toBeTruthy();
     expect(screen.getByText("70 generated")).toBeTruthy();
@@ -1327,7 +1538,9 @@ describe("Frame Generation controls", () => {
       ),
     ).toBeTruthy();
     expect(within(realFps as HTMLElement).getByText("45 real")).toBeTruthy();
-    expect(within(realFps as HTMLElement).getByText("45 generated")).toBeTruthy();
+    expect(
+      within(realFps as HTMLElement).getByText("45 generated"),
+    ).toBeTruthy();
   });
 
   test("uses the canonical steady-cap default for a partial legacy config", () => {

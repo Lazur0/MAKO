@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  Dropdown,
   Field,
   SliderField,
   TextField,
   ToggleField,
 } from "@decky/ui";
+import { MakoDropdown } from "../../MakoDropdown";
 import type { ShaderParameter } from "../../../api/makoApi";
 import t from "../../../i18n/i18n";
 import { MakoFocusable } from "../../MakoUi";
@@ -165,7 +165,7 @@ function ParameterControl({
   )
     return (
       <Field label={p.label} childrenLayout="below">
-        <Dropdown
+        <MakoDropdown
           selectedOption={p.value}
           rgOptions={p.items.map((label, data) => ({
             label: label || String(data),

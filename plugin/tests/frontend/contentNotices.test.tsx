@@ -243,7 +243,7 @@ describe("content status notices", () => {
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).not.toBe(0);
     expect(
-      support.closest<HTMLElement>(".Mako_BrandButton")?.style.marginTop,
+      support.closest<HTMLElement>("[style*=margin-top]")?.style.marginTop,
     ).toBe("8px");
     expect(running?.style.marginTop).toBe("8px");
   });

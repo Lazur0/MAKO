@@ -54,6 +54,7 @@ describe("Decky RPC contract", () => {
       "delete_profile",
       "rename_profile",
       "capture_game_profile",
+      "create_game_profile",
       "set_current_profile",
       "sync_current_profile",
       "update_profile_config",

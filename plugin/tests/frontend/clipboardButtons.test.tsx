@@ -197,8 +197,6 @@ describe("clipboard buttons", () => {
         'To enable MAKO, select "Add Launch Option to Games", or copy the command below into the game\'s Steam Properties > Launch Options.',
       ),
     ).toBeTruthy();
-    for (const button of [addButton, copyButton])
-      expect(button.closest(".Mako_BrandButton--compact")).toBeTruthy();
     fireEvent.click(addButton);
 
     const dialog = mocks.showModal.mock.calls[0][0] as React.ReactElement<{
@@ -214,7 +212,6 @@ describe("clipboard buttons", () => {
 
     render(<FgmodClipboardButton />);
     const fgmodButton = await screen.findByText("Copy MAKO + DeckyFG");
-    expect(fgmodButton.closest(".Mako_BrandButton--compact")).toBeTruthy();
     fireEvent.click(fgmodButton);
 
     await waitFor(() =>

@@ -317,7 +317,7 @@ export const FlatpaksModal: FC<FlatpaksModalProps> = ({ closeModal }) => {
                     >
                       {installed ? (
                         <FaCheck
-                          style={{ color: "#65b9c9", flex: "0 0 16px" }}
+                          style={{ color: "#59bf40", flex: "0 0 16px" }}
                         />
                       ) : (
                         <FaTimes
@@ -325,13 +325,13 @@ export const FlatpaksModal: FC<FlatpaksModalProps> = ({ closeModal }) => {
                         />
                       )}
                       <div style={{ minWidth: 0 }}>
-                        <div style={{ color: "#edf8fb", fontWeight: 600 }}>
+                        <div style={{ color: "#ffffff", fontWeight: 600 }}>
                           {translateFlatpakRuntime(runtime.version)}
                         </div>
                         <div
                           style={{
                             marginTop: "2px",
-                            color: "#b9cbd0",
+                            color: "#8b929a",
                             fontSize: "12px",
                           }}
                         >
@@ -346,7 +346,6 @@ export const FlatpaksModal: FC<FlatpaksModalProps> = ({ closeModal }) => {
                     >
                       {installed && (
                         <div
-                          className="Mako_BrandButton"
                           style={{ flex: 1, minWidth: 0 }}
                         >
                           <ButtonItem
@@ -374,7 +373,6 @@ export const FlatpaksModal: FC<FlatpaksModalProps> = ({ closeModal }) => {
                         </div>
                       )}
                       <div
-                        className={`Mako_BrandButton${installed ? " Mako_BrandButton--danger" : ""}`}
                         style={{ flex: 1, minWidth: 0 }}
                       >
                         <ButtonItem
@@ -431,13 +429,13 @@ export const FlatpaksModal: FC<FlatpaksModalProps> = ({ closeModal }) => {
                     }}
                   />
                   <div>
-                    <div style={{ color: "#edf8fb", fontWeight: 600 }}>
+                    <div style={{ color: "#ffffff", fontWeight: 600 }}>
                       {t("FLATPAK_ERROR", "Error")}
                     </div>
                     <div
                       style={{
                         marginTop: "3px",
-                        color: "#b9cbd0",
+                        color: "#8b929a",
                         fontSize: "12px",
                         overflowWrap: "anywhere",
                       }}
@@ -464,14 +462,14 @@ export const FlatpaksModal: FC<FlatpaksModalProps> = ({ closeModal }) => {
             <div
               style={{
                 ...makoPanelItemStyle,
-                color: "#b9cbd0",
+                color: "#8b929a",
                 fontSize: "12px",
                 lineHeight: 1.4,
               }}
             >
               <div
                 style={{
-                  color: "#edf8fb",
+                  color: "#ffffff",
                   fontSize: "13px",
                   fontWeight: 600,
                   marginBottom: "4px",
@@ -528,7 +526,7 @@ export const FlatpaksModal: FC<FlatpaksModalProps> = ({ closeModal }) => {
                         "Prepared — extension status unavailable",
                       );
                     } else if (extensionInstalled) {
-                      statusColor = "#65b9c9";
+                      statusColor = "#59bf40";
                       statusText = t(
                         "FLATPAK_STATUS_EXTENSION_READY",
                         "Prepared — MAKO {version} extension installed",
@@ -588,7 +586,7 @@ export const FlatpaksModal: FC<FlatpaksModalProps> = ({ closeModal }) => {
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div
                           style={{
-                            color: "#edf8fb",
+                            color: "#ffffff",
                             fontWeight: 600,
                             overflowWrap: "anywhere",
                           }}
@@ -598,7 +596,7 @@ export const FlatpaksModal: FC<FlatpaksModalProps> = ({ closeModal }) => {
                         <div
                           style={{
                             marginTop: "3px",
-                            color: "#b9cbd0",
+                            color: "#8b929a",
                             fontSize: "12px",
                             lineHeight: 1.35,
                             overflowWrap: "anywhere",
@@ -621,7 +619,6 @@ export const FlatpaksModal: FC<FlatpaksModalProps> = ({ closeModal }) => {
                         )}
                         {needsExtension && (
                           <div
-                            className="Mako_BrandButton"
                             style={{ marginTop: "10px" }}
                           >
                             <ButtonItem
@@ -693,13 +690,13 @@ export const FlatpaksModal: FC<FlatpaksModalProps> = ({ closeModal }) => {
                 })
               ) : (
                 <div style={makoPanelItemStyle}>
-                  <div style={{ color: "#edf8fb", fontWeight: 600 }}>
+                  <div style={{ color: "#ffffff", fontWeight: 600 }}>
                     {t("FLATPAK_NO_APPS", "No Flatpak Apps Found")}
                   </div>
                   <div
                     style={{
                       marginTop: "3px",
-                      color: "#b9cbd0",
+                      color: "#8b929a",
                       fontSize: "12px",
                     }}
                   >
@@ -712,13 +709,13 @@ export const FlatpaksModal: FC<FlatpaksModalProps> = ({ closeModal }) => {
               )
             ) : (
               <div style={makoPanelItemStyle}>
-                <div style={{ color: "#edf8fb", fontWeight: 600 }}>
+                <div style={{ color: "#ffffff", fontWeight: 600 }}>
                   {t("FLATPAK_ERROR", "Error")}
                 </div>
                 <div
                   style={{
                     marginTop: "3px",
-                    color: "#b9cbd0",
+                    color: "#8b929a",
                     fontSize: "12px",
                     overflowWrap: "anywhere",
                   }}
@@ -801,7 +798,7 @@ export const FlatpaksModal: FC<FlatpaksModalProps> = ({ closeModal }) => {
                 </MakoFocusable>
               ))}
 
-              <div className="Mako_BrandButton">
+              <div>
                 <ButtonItem
                   layout="below"
                   onClick={() =>
@@ -817,7 +814,7 @@ export const FlatpaksModal: FC<FlatpaksModalProps> = ({ closeModal }) => {
           {/* Close Button */}
           <DialogControlsSection>
             <PanelSectionRow>
-              <div className="Mako_BrandButton">
+              <div>
                 <ButtonItem layout="below" onClick={closeModal}>
                   {t("FLATPAK_CLOSE", "Close")}
                 </ButtonItem>

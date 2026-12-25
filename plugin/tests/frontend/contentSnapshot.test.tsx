@@ -34,21 +34,43 @@ function button({
   children,
   onClick,
   disabled,
+  "aria-label": label,
 }: React.ButtonHTMLAttributes<HTMLButtonElement>) {
   return (
-    <button onClick={onClick} disabled={disabled}>
+    <button onClick={onClick} disabled={disabled} aria-label={label}>
       {children}
     </button>
   );
 }
 vi.mock("@decky/ui", () => ({
+  Tabs: ({
+    tabs,
+    activeTab,
+    onShowTab,
+  }: {
+    tabs: { id: string; content: React.ReactNode }[];
+    activeTab: string;
+    onShowTab: (id: string) => void;
+  }) => (
+    <div data-active-tab={activeTab}>
+      {tabs.map(({ id }) => (
+        <button key={id} onClick={() => onShowTab(id)}>
+          tab:{id}
+        </button>
+      ))}
+      {tabs.find(({ id }) => id === activeTab)?.content}
+    </div>
+  ),
   Router: mocks.router,
   Navigation: {},
   QuickAccessTab: {},
+  Focusable: pass,
   PanelSection: pass,
   PanelSectionRow: pass,
   ButtonItem: button,
   DialogButton: button,
+  Field: empty,
+  ToggleField: empty,
   showModal: vi.fn(),
 }));
 vi.mock("../../src/api/makoApi", () => ({
@@ -57,6 +79,11 @@ vi.mock("../../src/api/makoApi", () => ({
   getProfileConfig: mocks.getProfileConfig,
   installMako: mocks.installMako,
   uninstallMako: mocks.uninstallMako,
+  getProfiles: async () => ({
+    success: true,
+    profiles: ["mako", "game-123"],
+    profile_details: [],
+  }),
 }));
 vi.mock("../../src/hooks/useMakoHooks", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/hooks/useMakoHooks")>()),
@@ -78,7 +105,6 @@ vi.mock("../../src/components/InfoVisibility", () => ({
 }));
 vi.mock("../../src/components/MakoUi", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/components/MakoUi")>()),
-  MakoButtonTheme: empty,
   MakoReleaseIdentity: empty,
 }));
 vi.mock("../../src/components/ProfileManagement", () => ({
@@ -196,6 +222,14 @@ function gate() {
   return { promise, open };
 }
 
+function openTab(id: string) {
+  fireEvent.click(screen.getByText(`tab:${id}`));
+}
+function openProfiles() {
+  openTab("settings");
+  fireEvent.click(screen.getByText("Game / Process Profiles"));
+}
+
 // Opens the panel and lets every backend read answer.
 async function openSettled() {
   const view = render(<Content />);
@@ -265,10 +299,15 @@ test("a reopened panel starts from the layout it last showed", async () => {
   mocks.checkGate = check.promise;
   mocks.loadGate = load.promise;
   render(<Content />);
+  // The running game's page is already open, with its settings.
+  expect(document.querySelector("[data-active-tab=now-playing]")).toBeTruthy();
+  expect(screen.getByText("Target 45")).toBeTruthy();
+  openTab("settings");
   expect(screen.getByRole("button", { name: "Support MAKO" })).toBeTruthy();
+  expect(screen.queryByText("Install Renderer")).toBeNull();
+  openProfiles();
   expect(screen.getByText("Editing game-123")).toBeTruthy();
   expect(screen.getByText("Target 45")).toBeTruthy();
-  expect(screen.queryByText("Install Renderer")).toBeNull();
   expect(screen.queryByText("Loading profile settings...")).toBeNull();
 
   await act(async () => {
@@ -284,6 +323,7 @@ test("installation actions wait for the real check", async () => {
   const check = gate();
   mocks.checkGate = check.promise;
   render(<Content />);
+  openTab("settings");
   fireEvent.click(screen.getByText("Remove Renderer"));
   expect(mocks.uninstallMako).not.toHaveBeenCalled();
 
@@ -295,6 +335,7 @@ test("installation actions wait for the real check", async () => {
 test("removing the Renderer forgets the panel", async () => {
   const view = await openSettled();
   expect(restorePanel("123")).not.toBeNull();
+  openTab("settings");
   await act(async () => {
     fireEvent.click(screen.getByText("Remove Renderer"));
   });
@@ -397,6 +438,7 @@ test("a stale snapshot gives way when the Renderer is gone", async () => {
   const check = gate();
   mocks.checkGate = check.promise;
   render(<Content />);
+  openTab("settings");
   expect(screen.getByText("Remove Renderer")).toBeTruthy();
   await act(async () => check.open());
   await act(async () => {});
@@ -410,7 +452,9 @@ test("a different running game starts from the installation alone", async () => 
   mocks.router.MainRunningApp = { appid: 456, display_name: "Other Game" };
   mocks.checkGate = gate().promise;
   render(<Content />);
+  openTab("settings");
   expect(screen.getByText("Remove Renderer")).toBeTruthy();
+  openProfiles();
   expect(screen.getByText("Editing mako")).toBeTruthy();
   expect(screen.queryByText("Target 45")).toBeNull();
 });
@@ -420,6 +464,7 @@ test("restored installation without settings shows the loading row, not defaults
   mocks.router.MainRunningApp = { appid: 456, display_name: "Other Game" };
   mocks.checkGate = gate().promise;
   render(<Content />);
+  openProfiles();
   expect(screen.getByText("Loading profile settings...")).toBeTruthy();
   expect(
     screen.getByText(`Target ${getDefaults().target_fps}`).closest("[hidden]"),
@@ -438,6 +483,7 @@ test("a stale snapshot's profile gives way to the global view without the Render
 test("removing the Renderer does not reload the settings", async () => {
   await openSettled();
   mocks.getMakoConfig.mockClear();
+  openTab("settings");
   await act(async () => {
     fireEvent.click(screen.getByText("Remove Renderer"));
   });
@@ -467,11 +513,28 @@ test("each game and Steam's menus reopen on their own view", async () => {
     mocks.checkGate = gate().promise;
     mocks.loadGate = gate().promise;
     const view = render(<Content />);
+    openProfiles();
     expect(screen.getByText(`Editing ${profile}`)).toBeTruthy();
     expect(screen.getByText(`Target ${target}`)).toBeTruthy();
     expect(screen.queryByText("Loading profile settings...")).toBeNull();
     expect(screen.getByText("Known profiles mako,game-123")).toBeTruthy();
+    openTab("settings");
     expect(screen.getByText("Remote Play managed=true")).toBeTruthy();
     view.unmount();
   }
+});
+
+test("saved profiles open from the settings and return there", async () => {
+  await openSettled();
+  expect(screen.queryByText("tab:profiles")).toBeNull();
+  openProfiles();
+  expect(screen.getByText("Editing game-123")).toBeTruthy();
+  expect(screen.queryByText("Remove Renderer")).toBeNull();
+  fireEvent.click(screen.getByLabelText("Back"));
+  expect(screen.getByText("Remove Renderer")).toBeTruthy();
+  // Another tab closes the page as well.
+  openProfiles();
+  openTab("steam");
+  openTab("settings");
+  expect(screen.getByText("Remove Renderer")).toBeTruthy();
 });

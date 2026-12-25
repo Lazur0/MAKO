@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { DialogButton, Dropdown, ModalRoot } from "@decky/ui";
+import { DialogButton, ModalRoot } from "@decky/ui";
+import { MakoDropdown } from "../../MakoDropdown";
 import {
   getShaderParameters,
   setShaderParameters,
@@ -295,7 +296,7 @@ export function ShaderParametersModal({
         {!preview && (
           <div ref={editorFields} className="mako-shader-editor-controls">
             {!!effects.length && (
-              <Dropdown
+              <MakoDropdown
                 selectedOption={selected}
                 rgOptions={effects.map((item) => ({
                   data: item.id,

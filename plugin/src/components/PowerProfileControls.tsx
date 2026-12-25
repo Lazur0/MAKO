@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
-import { DropdownItem, PanelSectionRow, ToggleField } from "@decky/ui";
+import { PanelSectionRow, ToggleField } from "@decky/ui";
+import { MakoDropdownItem } from "./MakoDropdown";
 import { setProfilePowerModes } from "../api/makoApi";
 import { showErrorToast } from "../utils/toastUtils";
 import t from "../i18n/i18n";
@@ -12,7 +13,8 @@ interface Props {
   powerMode: string;
   powerSource: string;
   disabled?: boolean;
-  flushConfigChanges?: () => Promise<void>;
+  /** Finishes queued writes and names the profile to change. */
+  prepareProfile?: () => Promise<string | null>;
   loadProfileConfig: (name: string, mode?: string) => Promise<void>;
 }
 
@@ -22,7 +24,7 @@ export function PowerProfileControls({
   powerMode,
   powerSource,
   disabled = false,
-  flushConfigChanges,
+  prepareProfile,
   loadProfileConfig,
 }: Props) {
   const [busy, setBusy] = useState(false);
@@ -31,11 +33,11 @@ export function PowerProfileControls({
   const changeEnabled = async (value: boolean) => {
     setBusy(true);
     try {
-      if (flushConfigChanges) await flushConfigChanges();
-      const result = await setProfilePowerModes(profileName, value);
+      const profile = prepareProfile ? await prepareProfile() : profileName;
+      if (!profile) return;
+      const result = await setProfilePowerModes(profile, value);
       if (!result.success) throw new Error(result.error || "Unknown error");
-      if (currentProfile.current === profileName)
-        await loadProfileConfig(profileName);
+      if (currentProfile.current === profile) await loadProfileConfig(profile);
     } catch (error) {
       showErrorToast(
         t("PROFILE_UPDATE_CONFIG_FAILED", "Failed to update profile config"),
@@ -59,7 +61,7 @@ export function PowerProfileControls({
       {enabled && (
         <MakoRevealed>
           <PanelSectionRow>
-            <DropdownItem
+            <MakoDropdownItem
               label={t("POWER_EDIT_MODE", "Settings for")}
               bottomSeparator="none"
               selectedOption={powerMode}
@@ -70,7 +72,10 @@ export function PowerProfileControls({
                   data: "handheld",
                   label: t("POWER_HANDHELD", "Handheld (Battery)"),
                 },
-                { data: "docked", label: t("POWER_DOCKED", "Docked (AC Power)") },
+                {
+                  data: "docked",
+                  label: t("POWER_DOCKED", "Docked (AC Power)"),
+                },
               ]}
               onChange={(option) =>
                 void loadProfileConfig(profileName, String(option.data))
@@ -85,7 +90,7 @@ export function PowerProfileControls({
                   paddingTop: "8px",
                   fontSize: "11px",
                   lineHeight: 1.35,
-                  color: "#b8c5d6",
+                  color: "#8b929a",
                 }}
               >
                 {powerSource === "docked"

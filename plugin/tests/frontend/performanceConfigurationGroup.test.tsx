@@ -3,6 +3,9 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 vi.mock("@decky/ui", () => ({
+  Focusable: ({ children }: { children: React.ReactNode }) => (
+    <div>{children}</div>
+  ),
   PanelSectionRow: ({ children }: { children: React.ReactNode }) => (
     <div>{children}</div>
   ),
@@ -31,7 +34,9 @@ vi.mock("@decky/ui", () => ({
     onChange?: (value: number) => void;
   }) => (
     <div>
-      <button disabled={disabled} onClick={() => onChange?.(0.85)}>{label}</button>
+      <button disabled={disabled} onClick={() => onChange?.(0.85)}>
+        {label}
+      </button>
       {description}
     </div>
   ),
@@ -64,6 +69,9 @@ vi.mock("@decky/ui", () => ({
   ),
 }));
 vi.mock("../../src/components/MakoUi", () => ({
+  MakoFocusable: ({ children }: { children: import("react").ReactNode }) => (
+    <div>{children}</div>
+  ),
   MakoRevealed: ({ children }: { children: import("react").ReactNode }) => (
     <div data-mako-revealed="true">{children}</div>
   ),
@@ -139,24 +147,25 @@ describe("Performance Settings", () => {
       name: "Reserved GPU capacity",
     });
     expect(options.closest('[data-mako-revealed="true"]')).toBeTruthy();
-    // Ultra Performance, Flow Scale, Anti-Lag, GPU Headroom and its reserve, Disable Steam Overlay, then Allow FP16.
+    // Ultra Performance, Anti-Lag, GPU Headroom and its reserve, Disable Steam Overlay, then Allow FP16.
     const order = [
-      /^Ultra Performance \(Restart\)/,
-      /^Flow Scale/,
+      /^Ultra Performance/,
       /^Anti-Lag \(Restart\)/,
       /^GPU Headroom$/,
       options,
       /^Disable Steam Overlay \(Restart\)/,
-      /^Allow FP16 \(Restart\)/,
+      /^Allow FP16/,
     ].map((label) =>
       label instanceof RegExp ? screen.getAllByText(label)[0] : label,
     );
-    order.slice(1).forEach((element, index) =>
-      expect(
-        order[index].compareDocumentPosition(element) &
-          Node.DOCUMENT_POSITION_FOLLOWING,
-      ).toBeTruthy(),
-    );
+    order
+      .slice(1)
+      .forEach((element, index) =>
+        expect(
+          order[index].compareDocumentPosition(element) &
+            Node.DOCUMENT_POSITION_FOLLOWING,
+        ).toBeTruthy(),
+      );
     expect(
       [...options.querySelectorAll("option")].map((o) => o.textContent),
     ).toEqual(["5%", "10%", "15%", "20%"]);
@@ -171,24 +180,27 @@ describe("Performance Settings", () => {
     });
   });
 
-  test("MAKO FG exposes saved Flow Scale outside Ultra Performance", () => {
-    window.SP_REACT = React;
-    const onConfigChange = vi.fn(async () => undefined);
-    render(<PerformanceConfigurationGroup config={{...getDefaults(), frame_generation_model: "mako-fg", ultra_performance: false, flow_scale: 0.75}} onConfigChange={onConfigChange} onConfigUpdate={vi.fn(async () => undefined)} />);
-    const slider = screen.getByText("Flow Scale (75%)") as HTMLButtonElement;
-    expect(slider.disabled).toBe(false);
-    fireEvent.click(slider);
-    expect(onConfigChange).toHaveBeenCalledWith("flow_scale", 0.85);
-  });
-
-  test("MAKO FG keeps Ultra Performance available and applies its Flow Scale", () => {
+  test("MAKO FG keeps Ultra Performance available, with Flow Scale beside the model picker", () => {
     window.SP_REACT = React;
     const onConfigUpdate = vi.fn(async () => undefined);
-    render(<PerformanceConfigurationGroup config={{...getDefaults(), frame_generation_model: "mako-fg", ultra_performance: true, flow_scale: 0.75}} onConfigChange={vi.fn(async () => undefined)} onConfigUpdate={onConfigUpdate} />);
-    const ultra = screen.getByText("Ultra Performance (Restart)").closest("button") as HTMLButtonElement;
+    render(
+      <PerformanceConfigurationGroup
+        config={{
+          ...getDefaults(),
+          frame_generation_model: "mako-fg",
+          ultra_performance: true,
+          flow_scale: 0.75,
+        }}
+        onConfigChange={vi.fn(async () => undefined)}
+        onConfigUpdate={onConfigUpdate}
+      />,
+    );
+    const ultra = screen
+      .getByText("Ultra Performance")
+      .closest("button") as HTMLButtonElement;
     expect(ultra.disabled).toBe(false);
     expect(ultra.getAttribute("data-checked")).toBe("true");
-    expect((screen.getByText("Flow Scale (60%)") as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByText(/^Flow Scale/)).toBeNull();
     fireEvent.click(ultra);
     expect(onConfigUpdate).toHaveBeenCalledWith({
       ultra_performance: false,
@@ -197,7 +209,7 @@ describe("Performance Settings", () => {
     });
   });
 
-  test("groups Ultra Performance, Flow Scale, and FP16 without duplicating the lighter model", () => {
+  test("groups Ultra Performance and FP16 without duplicating the lighter model", () => {
     window.SP_REACT = React;
     const onConfigChange = vi.fn(async () => undefined);
     const onConfigUpdate = vi.fn(async () => undefined);
@@ -238,15 +250,12 @@ describe("Performance Settings", () => {
     onConfigChange.mockClear();
     expect(
       screen
-        .getByText("Ultra Performance (Restart)")
+        .getByText("Ultra Performance")
         .closest("button")
         ?.querySelector('svg[aria-hidden="true"]'),
     ).toBeTruthy();
     expect(screen.queryByText("Lighter FG Model")).toBeNull();
-    expect(
-      (screen.getByText("Flow Scale (70%)") as HTMLButtonElement).disabled,
-    ).toBe(true);
-    const allowFp16 = screen.getByText("Allow FP16 (Restart)");
+    const allowFp16 = screen.getByText("Allow FP16");
     expect((allowFp16 as HTMLButtonElement).disabled).toBe(false);
     expect(allowFp16.getAttribute("data-checked")).toBe("false");
     expect(screen.getByText(/LS1 always uses FP32/)).toBeTruthy();
@@ -268,7 +277,7 @@ describe("Performance Settings", () => {
     expect(screen.queryByRole("note")).toBeNull();
 
     onConfigChange.mockClear();
-    fireEvent.click(screen.getByText("Ultra Performance (Restart)"));
+    fireEvent.click(screen.getByText("Ultra Performance"));
     expect(onConfigChange).not.toHaveBeenCalled();
     expect(onConfigUpdate).toHaveBeenCalledWith({
       ultra_performance: false,

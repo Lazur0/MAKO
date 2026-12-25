@@ -522,9 +522,10 @@ namespace mako::layer {
                 size_t batchFrames{0};
                 size_t batchLockedFrames{0};
                 double renderFenceWaitSeconds{0.0};
-                // Frames by the previous batch's output count (one to five
+                // Frames by the previous batch's output count (one to six
                 // outputs).
-                std::array<size_t, 5> batchSizeFrames{};
+                std::array<size_t, GeneratedFramePlan::capacity + 1>
+                    batchSizeFrames{};
                 // Frames whose interval lay within the lock tolerance of a
                 // whole number of refresh periods.
                 size_t quantizedFrames{0};

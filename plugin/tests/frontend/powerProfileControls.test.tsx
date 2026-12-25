@@ -13,6 +13,9 @@ const mocks = vi.hoisted(() => ({
   showErrorToast: vi.fn(),
 }));
 vi.mock("@decky/ui", () => ({
+  Focusable: ({ children }: { children: React.ReactNode }) => (
+    <div>{children}</div>
+  ),
   PanelSectionRow: ({ children }: { children: React.ReactNode }) => (
     <div>{children}</div>
   ),
@@ -83,10 +86,10 @@ afterEach(cleanup);
 
 test("waits for edits before cloning and keeps another profile's editor intact", async () => {
   let finishFlush!: () => void;
-  const flushConfigChanges = vi.fn(
+  const prepareProfile = vi.fn(
     () =>
-      new Promise<void>((resolve) => {
-        finishFlush = resolve;
+      new Promise<string>((resolve) => {
+        finishFlush = () => resolve("game");
       }),
   );
   const loadProfileConfig = vi.fn(async () => undefined);
@@ -98,11 +101,11 @@ test("waits for edits before cloning and keeps another profile's editor intact",
       powerMode="shared"
       powerSource="docked"
       loadProfileConfig={loadProfileConfig}
-      flushConfigChanges={flushConfigChanges}
+      prepareProfile={prepareProfile}
     />,
   );
   fireEvent.click(screen.getByText("Separate power settings"));
-  expect(flushConfigChanges).toHaveBeenCalledOnce();
+  expect(prepareProfile).toHaveBeenCalledOnce();
   expect(mocks.setProfilePowerModes).not.toHaveBeenCalled();
   rerender(
     <PowerProfileControls
@@ -111,7 +114,7 @@ test("waits for edits before cloning and keeps another profile's editor intact",
       powerMode="shared"
       powerSource="docked"
       loadProfileConfig={loadProfileConfig}
-      flushConfigChanges={flushConfigChanges}
+      prepareProfile={prepareProfile}
     />,
   );
   finishFlush();
@@ -178,8 +181,7 @@ test("reports toggle failures and blocks controls while another set loads", asyn
     />,
   );
   expect(
-    (screen.getByLabelText("Settings for") as HTMLSelectElement)
-      .disabled,
+    (screen.getByLabelText("Settings for") as HTMLSelectElement).disabled,
   ).toBe(true);
   expect(
     (screen.getByText("Separate power settings") as HTMLButtonElement).disabled,

@@ -61,7 +61,7 @@ A short video or photo can show a visual problem. Record raw game frames only if
 
 ## Game Swapchain Images
 
-For skipped frames, compare the same scene with Extra Swapchain Image off and on. Restart the game after each change and keep the startup log for both runs. See the [swapchain image counts in MAKO Renderer diagnostics](../../engine/docs/COLLECT_DIAGNOSTICS.md#extra-evidence-for-specific-problems).
+For skipped frames, compare the same scene with Extra Swapchain Image off and on. Restart the game after each change for comparable logs and keep the startup log for both runs. See the [swapchain image counts in MAKO Renderer diagnostics](../../engine/docs/COLLECT_DIAGNOSTICS.md#extra-evidence-for-specific-problems).
 
 ## GPU Headroom evidence
 

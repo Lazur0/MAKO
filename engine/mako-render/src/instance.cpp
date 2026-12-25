@@ -444,7 +444,8 @@ Root::Root() :
     )),
     gamescopeEnvironmentDetected(gamescopeProcessEnvironmentHint()),
     hdrFeedbackReader(this->presentationEnvironment, present_diagnostics::enabled()) {
-    this->fp16AtStartup = this->config.get().global().allow_fp16;
+    this->runningInputs = this->requestedInputs();
+    this->startupInputs = this->runningInputs;
     std::cerr << makoBuildIdentity << '\n';
 
     std::cerr << "MAKO Renderer: presentation policy: gamescope_wsi="
@@ -587,18 +588,23 @@ Root::Root() :
 
     this->active_profile = profileForLayer(profile->second);
     this->hdrFeedbackReader.setSteamLimitReader(steamLimitReaderFor(this->active_profile));
-    // Frame Generation provisioning is a process-start choice because LSFG
-    // needs application-device interop. The separate execution switch remains
-    // live: 0x performs no generation work while 2x-5x or Adaptive can reuse
-    // already provisioned backend and private resources in place.
+    // Vulkan extensions and the surface connection exist only from process
+    // start. Prepare both lanes even when a profile starts with them off, so
+    // their switches need one swapchain recreation instead of a restart.
+    // MAKO_LIVE_SWITCHES=0 keeps an unused lane out of the process.
+    const char* const liveSwitches = std::getenv("MAKO_LIVE_SWITCHES");
+    const bool prepareUnusedLanes = frameGenerationLayer &&
+        (!liveSwitches || std::string_view(liveSwitches) != "0");
     this->frameGenerationInteropProvisionedAtStartup =
-        frameGenerationLayer &&
-        this->active_profile->frame_generation_provisioned;
+        frameGenerationLayer && (prepareUnusedLanes ||
+            this->active_profile->frame_generation_provisioned);
+    // The optional Gamescope WSI chain adds a second layer for scaling, which
+    // cannot join a running process.
+    this->liveScalingAvailable = prepareUnusedLanes &&
+        this->presentationEnvironment.gamescopeWsiDisabled &&
+        !splitLayerChainEnabled();
     this->scalingEngineConfiguredAtStartup =
         this->active_profile->scaling_enabled;
-    this->startupImagePolicy = swapchainImagePolicy(*this->active_profile);
-    this->mailboxPresentationCompatibilityConfiguredAtStartup =
-        this->active_profile->mailbox_presentation_compatibility;
 
     std::cerr << "MAKO Renderer: using profile with name '" << this->active_profile->name << "' ";
     switch (profile->first) {
@@ -626,17 +632,18 @@ Root::Root() :
                   << "; resources=active-policy"
                   << "; compatible_profile_reload=live\n";
     }
-    if (this->startupImagePolicy != SwapchainImagePolicy::Automatic) {
+    const auto imagePolicy = swapchainImagePolicy(*this->active_profile);
+    if (imagePolicy != SwapchainImagePolicy::Automatic) {
         std::cerr << "MAKO Renderer: Game Swapchain Images compatibility "
-                     "active: policy=application-minimum; lifetime=process; "
+                     "active: policy=application-minimum; lifetime=swapchain; "
                      "generated-headroom="
-                  << (this->startupImagePolicy == SwapchainImagePolicy::GameMinimumPlusOne
+                  << (imagePolicy == SwapchainImagePolicy::GameMinimumPlusOne
                           ? "one-if-eligible-fixed-fifo" : "disabled") << '\n';
     }
     if (this->active_profile->mailbox_presentation_compatibility) {
         std::cerr << "MAKO Renderer: Mailbox Presentation compatibility "
                      "active: policy=mailbox-when-supported; "
-                     "lifetime=process; ordered-fifo=disabled\n";
+                     "lifetime=swapchain; ordered-fifo=disabled\n";
     }
     this->publishSurfaceScalingPolicy();
 }
@@ -738,7 +745,7 @@ ConfigurationUpdateResult Root::update(const bool forceConfigurationPoll) {
     const auto& currentGlobal = this->config.get().global();
     result.globalChangeDeferred = backendGlobalChangePending(
         this->backendGlobal, currentGlobal
-    ) || currentGlobal.allow_fp16 != this->fp16AtStartup;
+    );
 
     const auto previousProfileName = this->active_profile
         ? std::optional<std::string>{this->active_profile->name}
@@ -759,7 +766,9 @@ ConfigurationUpdateResult Root::update(const bool forceConfigurationPoll) {
     if (runtimeProfile && this->backendProfile &&
             runtimeProfile->frame_generation_model ==
                 this->frameGenerationModelFallbackFrom &&
-            runtimeProfile->lsfg_model == this->backendProfile->lsfg_model) {
+            runtimeProfile->lsfg_model == this->backendProfile->lsfg_model &&
+            // Another DLL is a reason to try the saved model again.
+            currentGlobal.dll == this->runningInputs.dll) {
         runtimeProfile->frame_generation_model =
             this->backendProfile->frame_generation_model;
     }
@@ -772,14 +781,28 @@ ConfigurationUpdateResult Root::update(const bool forceConfigurationPoll) {
     bool scalingEnginePending = false;
     bool swapchainImageCountCompatibilityPending = false;
     bool mailboxPresentationCompatibilityPending = false;
+    const bool liveModels = runtimeProfile &&
+        this->liveModelChangeAvailable(*runtimeProfile);
+    const bool inputsPending = !liveModels && this->runningInputs != this->requestedInputs();
+    if (liveModels)
+        result.globalChangeDeferred = false;
     if (runtimeProfile && this->active_profile) {
         auto projection = projectProcessStaticProfileForLiveUpdate(
             *this->active_profile, *runtimeProfile,
-            this->frameGenerationInteropProvisionedAtStartup,
-            this->scalingEngineConfiguredAtStartup,
-            this->startupImagePolicy,
-            this->mailboxPresentationCompatibilityConfiguredAtStartup
+            // A switch this process prepared for is never held back here.
+            this->frameGenerationInteropProvisionedAtStartup &&
+                runtimeProfile->frame_generation_provisioned,
+            this->liveScalingAvailable ? runtimeProfile->scaling_enabled
+                : this->scalingEngineConfiguredAtStartup,
+            swapchainImagePolicy(*runtimeProfile),
+            runtimeProfile->mailbox_presentation_compatibility,
+            liveModels,
+            this->frameGenerationInteropProvisionedAtStartup
         );
+        if (liveModels && projection.gpuSelectionPending) {
+            projection.gpuSelectionPending = false;
+            projection.runtimeProfile.gpu = runtimeProfile->gpu;
+        }
         *runtimeProfile = std::move(projection.runtimeProfile);
         gpuSelectionPending = projection.gpuSelectionPending;
         frameGenerationModelPending = projection.frameGenerationModelPending;
@@ -792,32 +815,19 @@ ConfigurationUpdateResult Root::update(const bool forceConfigurationPoll) {
         mailboxPresentationCompatibilityPending =
             projection.mailboxPresentationCompatibilityPending;
         profileProcessRestartRequired = projection.restartRequired() ||
-            currentGlobal.allow_fp16 != this->fp16AtStartup;
+            inputsPending;
     } else if (runtimeProfile) {
-        if (runtimeProfile->frame_generation_provisioned !=
-                this->frameGenerationInteropProvisionedAtStartup) {
-            runtimeProfile->frame_generation_provisioned =
-                this->frameGenerationInteropProvisionedAtStartup;
+        if (runtimeProfile->frame_generation_provisioned &&
+                !this->frameGenerationInteropProvisionedAtStartup) {
+            runtimeProfile->frame_generation_provisioned = false;
             frameGenerationProvisioningPending = true;
             profileProcessRestartRequired = true;
         }
-        if (runtimeProfile->scaling_enabled !=
+        if (!this->liveScalingAvailable && runtimeProfile->scaling_enabled !=
                 this->scalingEngineConfiguredAtStartup) {
             runtimeProfile->scaling_enabled =
                 this->scalingEngineConfiguredAtStartup;
             scalingEnginePending = true;
-            profileProcessRestartRequired = true;
-        }
-        if (retainStartupSwapchainImagePolicy(
-                *runtimeProfile, this->startupImagePolicy)) {
-            swapchainImageCountCompatibilityPending = true;
-            profileProcessRestartRequired = true;
-        }
-        if (runtimeProfile->mailbox_presentation_compatibility !=
-                this->mailboxPresentationCompatibilityConfiguredAtStartup) {
-            runtimeProfile->mailbox_presentation_compatibility =
-                this->mailboxPresentationCompatibilityConfiguredAtStartup;
-            mailboxPresentationCompatibilityPending = true;
             profileProcessRestartRequired = true;
         }
     }
@@ -926,12 +936,20 @@ ConfigurationUpdateResult Root::update(const bool forceConfigurationPoll) {
     if (this->active_profile) {
         const auto contextProfile =
             profileForLayerContext(*this->active_profile);
+        const LiveProfileUpdate live{
+            .frameGenerationProvisioning =
+                this->frameGenerationInteropProvisionedAtStartup,
+            .scaling = this->liveScalingAvailable,
+            .swapchainContract = true,
+            .inputs = this->effectiveInputs(),
+            .scalingShaderDll = this->scalingShaderPath(contextProfile),
+        };
         for (auto& [swapchain, context] : this->swapchains) {
             static_cast<void>(swapchain);
             const auto update = context.updateProfile(
                 contextProfile, this->runtimeStateRevision,
                 requestedProfile ? &*requestedProfile : nullptr,
-                profileProcessRestartRequired
+                profileProcessRestartRequired, &live
             );
             if (update.action == ProfileUpdateAction::ApplyLive)
                 result.liveContextsUpdated++;
@@ -942,10 +960,25 @@ ConfigurationUpdateResult Root::update(const bool forceConfigurationPoll) {
             if (update.swapchainRecreationRequested)
                 result.recreationRequestedContexts++;
         }
+        // Contexts that change their model or Ultra Performance live report it
+        // themselves; only choices held back above still need a restart.
+        auto processRequest = requestedProfile;
+        if (processRequest && this->backendProfile) {
+            if (!frameGenerationModelPending) {
+                processRequest->frame_generation_model =
+                    this->backendProfile->frame_generation_model;
+                processRequest->lsfg_model = this->backendProfile->lsfg_model;
+            }
+            if (!gpuSelectionPending)
+                processRequest->gpu = this->backendProfile->gpu;
+            if (!ultraPerformancePending)
+                processRequest->ultra_performance =
+                    this->backendProfile->ultra_performance;
+        }
         result.processProfileChangeDeferred =
             result.processProfileChangeDeferred ||
-            (requestedProfile && backendProfileChangePending(
-                this->backendProfile, *requestedProfile,
+            (processRequest && backendProfileChangePending(
+                this->backendProfile, *processRequest,
                 this->frameGenerationModelFallbackFrom
             ));
         if (result.processProfileChangeDeferred) {
@@ -1158,13 +1191,17 @@ SwapchainCreateModification Root::modifySwapchainCreateInfo(const vk::Vulkan& vk
     modification.frameGenerationSurfaceUnavailable = offscreenX11Surface;
     const bool frameGenerationAvailable =
         frameGenerationInteropForLayer(vk.frameGenerationInteropEnabled()) &&
-        !offscreenX11Surface;
+        this->frameGenerationSelected() && !offscreenX11Surface;
     const auto displayResizePolicyForSource = [&](const VkExtent2D source) {
         return bridgeDisplayResizePolicy(
             contextProfile,
             !offscreenX11Surface && gamescopeScalingSurface && modification.variableSurface &&
                 spatialScalingOwnedByLayer() && spatialScalingCapabilityOwnedByLayer(),
-            !this->presentationEnvironment.hdrExposureDisabled,
+            // The bridge also exists for the live Scaling switch, and needs
+            // the same resize there: a source-sized image would be rescaled
+            // by Gamescope on every refresh.
+            !this->presentationEnvironment.hdrExposureDisabled ||
+                this->liveScalingAvailable,
             frameGenerationAvailable,
             source, this->gamescopePresentationTarget
         );
@@ -1602,12 +1639,12 @@ SwapchainCreateModification Root::modifySwapchainCreateInfo(const vk::Vulkan& vk
     const bool directSpatialOutput = directSpatialPresentationRequested(
             modification.spatialScalingActive,
             ls::spatialScalingRequested(contextProfile), scalingMethod,
-            !this->fp16RequestedAtStartup() || vk.supportsFP16(),
+            !this->fp16Requested() || vk.supportsFP16(),
             shaderLayerBlocksStorage) &&
         SpatialScaler::directPresentationOutputSupported(
             vk, createInfo, caps.supportedUsageFlags,
             scalingMethod == ls::ScalingMethod::Mako &&
-                this->fp16RequestedAtStartup());
+                this->fp16Requested());
     if (shaderLayerBlocksStorage && modification.spatialScalingActive &&
             scalingMethod != ls::ScalingMethod::Native) {
         std::cerr << "MAKO Renderer: spatial scaling presentation transport: "
@@ -1836,7 +1873,7 @@ std::unique_ptr<RuntimeStatusPublisher> Root::publishNativeSwapchainFailure(
         return {};
     try {
         auto requested = profileForLayerContext(*this->active_profile);
-        requested.frame_generation_provisioned = this->frameGenerationInteropProvisionedAtStartup;
+        requested.frame_generation_provisioned = this->frameGenerationSelected();
         auto publisher = std::make_unique<RuntimeStatusPublisher>(
             present_diagnostics::allocateContextId(), layerRoleName);
         RuntimeStatusRecord record{
@@ -1865,21 +1902,172 @@ std::unique_ptr<RuntimeStatusPublisher> Root::publishNativeSwapchainFailure(
     }
 }
 
+void Root::constructBackend(const vk::Vulkan& vk, const ls::GameConf& profile,
+        const ls::FrameGenerationModel model, const BackendConstructor& construct) const {
+    // The backend owns a separate Vulkan instance. Prevent MAKO
+    // Renderer, Gamescope WSI, or a selected post-process layer from
+    // entering that internal instance while preserving caller values
+    // for the rest of the game process. The split chain has two MAKO
+    // identities, so disabling only the upper identity would let the
+    // lower role intercept the backend device and break construction.
+    const ScopedEnvironmentOverride disableMako(
+        "DISABLE_MAKO", "1"
+    );
+    const ScopedEnvironmentOverride disableSpatialMako(
+        "DISABLE_MAKO_SPATIAL_SCALING", "1"
+    );
+    const ScopedEnvironmentOverride disableGamescopeWsi(
+        "DISABLE_GAMESCOPE_WSI", "1"
+    );
+    const ScopedEnvironmentOverride disableMangoHud(
+        "MANGOHUD", "0"
+    );
+    const ScopedEnvironmentOverride disableVkBasalt(
+        "ENABLE_VKBASALT", "0"
+    );
+    const auto applicationDevice = identifyApplicationDevice(vk);
+    if (profile.gpu) {
+        std::cerr << "MAKO Renderer: backend GPU selection: configured="
+                  << *profile.gpu << '\n';
+    } else {
+        std::cerr << "MAKO Renderer: backend GPU selection: following game device="
+                  << applicationDevice.name << " ("
+                  << applicationDevice.vendorId << ":"
+                  << applicationDevice.deviceId << ")\n";
+    }
+
+    const backend::DevicePicker devicePicker = [gpu = profile.gpu, applicationDevice](
+            const std::string& deviceName,
+            std::pair<const std::string&, const std::string&> ids,
+            const std::optional<std::string>& pci
+        ) {
+            return matchesBackendDevice(
+                {
+                    .name = deviceName,
+                    .vendorId = ids.first,
+                    .deviceId = ids.second,
+                    .pci = pci,
+                },
+                gpu,
+                applicationDevice
+            );
+        };
+    const auto& global = this->config.get().global();
+    std::string dll;
+    std::optional<std::filesystem::path> modelPackage;
+    if (model == ls::FrameGenerationModel::MakoFg)
+        modelPackage = ls::makoFgPackagePath();
+    else
+        dll = global.dll ? *global.dll : ls::findShaderDll().string();
+    construct(devicePicker, dll, std::move(modelPackage), identifyApplicationDriver(vk));
+}
+
+backend::Instance& Root::backendForModel(const vk::Vulkan& vk, const ls::GameConf& profile) {
+    if (!this->backend.has_value())
+        throw ls::error("the frame-generation backend is unavailable");
+    const auto inputs = this->effectiveInputs();
+    const auto matches = [&](const ls::GameConf& built, const PrivateResourceInputs& builtFrom) {
+        return ls::sameFrameGenerationModelChoice(profile, built) &&
+            profile.gpu == built.gpu &&
+            builtFrom.sameBackend(inputs, profile.frame_generation_model);
+    };
+    if (matches(this->startupBackendProfile, this->startupInputs))
+        return this->backend.mut();
+    for (const auto& alternate : this->alternateBackends) {
+        if (matches(alternate.profile, alternate.inputs))
+            return *alternate.instance;
+    }
+    std::cerr << "MAKO Renderer: starting another frame-generation backend: fp16="
+              << inputs.fp16 << "; model="
+              << ls::frameGenerationModelName(profile.frame_generation_model)
+              << "; lsfg_model=" << ls::lsfgModelName(profile.lsfg_model) << '\n';
+    std::unique_ptr<backend::Instance> instance;
+    this->constructBackend(vk, profile, profile.frame_generation_model,
+        [&](const auto& devicePicker, const auto& dll, auto modelPackage, const auto& driver) {
+            instance = std::make_unique<backend::Instance>(
+                devicePicker, dll, inputs.fp16, std::move(modelPackage),
+                driver, profile.lsfg_model
+            );
+        });
+    this->alternateBackends.push_back({profile, inputs, std::move(instance)});
+    return *this->alternateBackends.back().instance;
+}
+
+void Root::adoptBackendProfile(const ls::GameConf& profile) {
+    if (!this->backendProfile)
+        return;
+    if (!ls::sameFrameGenerationModelChoice(profile, *this->backendProfile))
+        this->frameGenerationModelFallbackFrom.reset();
+    this->backendProfile->frame_generation_model = profile.frame_generation_model;
+    this->backendProfile->lsfg_model = profile.lsfg_model;
+    this->backendProfile->ultra_performance = profile.ultra_performance;
+    this->backendProfile->gpu = profile.gpu;
+    this->runningInputs = this->effectiveInputs();
+    if (this->backendGlobal) {
+        this->backendGlobal->dll = this->runningInputs.dll;
+        this->backendGlobal->allow_fp16 = this->runningInputs.fp16;
+    }
+}
+
+PrivateResourceInputs Root::requestedInputs() const {
+    const auto& global = this->config.get().global();
+    return {.dll = global.dll, .fp16 = global.allow_fp16};
+}
+
+PrivateResourceInputs Root::effectiveInputs() const {
+    return this->failedLiveModel ? this->runningInputs : this->requestedInputs();
+}
+
+std::optional<std::filesystem::path> Root::scalingShaderPath(
+        const ls::GameConf& profile) const {
+    if (!profile.scaling_enabled)
+        return std::nullopt;
+    const auto inputs = this->effectiveInputs();
+    try {
+        return inputs.dll ? std::filesystem::path(*inputs.dll)
+            : std::filesystem::path(ls::findShaderDll());
+    } catch (const std::exception&) {
+        return std::nullopt;
+    }
+}
+
+void Root::rejectLiveModel(const ls::GameConf& profile) {
+    this->failedLiveModel = FailedLiveModel{profile, this->requestedInputs()};
+    // The next update compares the saved choice with what actually runs.
+    if (this->active_profile && this->backendProfile) {
+        this->active_profile->frame_generation_model =
+            this->backendProfile->frame_generation_model;
+        this->active_profile->lsfg_model = this->backendProfile->lsfg_model;
+        this->active_profile->gpu = this->backendProfile->gpu;
+    }
+}
+
+bool Root::liveModelChangeAvailable(const ls::GameConf& requested) {
+    if (!this->frameGenerationInteropProvisionedAtStartup)
+        return false;
+    if (this->failedLiveModel &&
+            (!ls::sameFrameGenerationModelChoice(requested, this->failedLiveModel->profile) ||
+             requested.gpu != this->failedLiveModel->profile.gpu ||
+             this->failedLiveModel->inputs != this->requestedInputs()))
+        this->failedLiveModel.reset();
+    return !this->failedLiveModel;
+}
+
 void Root::createSwapchainContext(const vk::Vulkan& vk,
         VkSwapchainKHR swapchain, const SwapchainInfo& info,
         const bool swapchainMaintenance1Enabled) {
     if (!this->active_profile.has_value())
         throw ls::error("attempted to create swapchain context while layer is inactive");
     auto profile = profileForLayerContext(*this->active_profile);
-    profile.frame_generation_provisioned =
-        this->frameGenerationInteropProvisionedAtStartup;
+    profile.frame_generation_provisioned = this->frameGenerationSelected();
     const auto& global = this->config.get().global();
 
     std::optional<std::filesystem::path> scalingShaderDll;
     if (info.spatialScalingActive && !info.bridgeDisplayResize) {
         try {
-            scalingShaderDll = global.dll.has_value()
-                ? std::filesystem::path(*global.dll)
+            const auto dll = this->effectiveInputs().dll;
+            scalingShaderDll = dll.has_value()
+                ? std::filesystem::path(*dll)
                 : std::filesystem::path(ls::findShaderDll());
         } catch (const std::exception& error) {
             // Native Resolution and MAKO do not require the licensed shader,
@@ -1899,71 +2087,21 @@ void Root::createSwapchainContext(const vk::Vulkan& vk,
         profile.frame_generation_provisioned &&
         profile.frame_generation_enabled;
     const bool frameGenerationAvailableOnDevice =
-        frameGenerationInteropForLayer(vk.frameGenerationInteropEnabled());
+        frameGenerationInteropForLayer(vk.frameGenerationInteropEnabled()) &&
+        profile.frame_generation_provisioned;
     if (frameGenerationAvailableOnDevice &&
             !this->backend.has_value()) { // emplace backend late, due to loader bug
         try {
-            // The backend owns a separate Vulkan instance. Prevent MAKO
-            // Renderer, Gamescope WSI, or a selected post-process layer from
-            // entering that internal instance while preserving caller values
-            // for the rest of the game process. The split chain has two MAKO
-            // identities, so disabling only the upper identity would let the
-            // lower role intercept the backend device and break construction.
-            const ScopedEnvironmentOverride disableMako(
-                "DISABLE_MAKO", "1"
-            );
-            const ScopedEnvironmentOverride disableSpatialMako(
-                "DISABLE_MAKO_SPATIAL_SCALING", "1"
-            );
-            const ScopedEnvironmentOverride disableGamescopeWsi(
-                "DISABLE_GAMESCOPE_WSI", "1"
-            );
-            const ScopedEnvironmentOverride disableMangoHud(
-                "MANGOHUD", "0"
-            );
-            const ScopedEnvironmentOverride disableVkBasalt(
-                "ENABLE_VKBASALT", "0"
-            );
-            const auto applicationDevice = identifyApplicationDevice(vk);
-            if (profile.gpu) {
-                std::cerr << "MAKO Renderer: backend GPU selection: configured="
-                          << *profile.gpu << '\n';
-            } else {
-                std::cerr << "MAKO Renderer: backend GPU selection: following game device="
-                          << applicationDevice.name << " ("
-                          << applicationDevice.vendorId << ":"
-                          << applicationDevice.deviceId << ")\n";
-            }
-
-            const backend::DevicePicker devicePicker = [gpu = profile.gpu, applicationDevice](
-                    const std::string& deviceName,
-                    std::pair<const std::string&, const std::string&> ids,
-                    const std::optional<std::string>& pci
-                ) {
-                    return matchesBackendDevice(
-                        {
-                            .name = deviceName,
-                            .vendorId = ids.first,
-                            .deviceId = ids.second,
-                            .pci = pci,
-                        },
-                        gpu,
-                        applicationDevice
-                    );
-                };
             const auto appliedModel = initializeFrameGenerationBackend(
                 profile.frame_generation_model,
                 [&](ls::FrameGenerationModel model) {
-                    std::string dll;
-                    std::optional<std::filesystem::path> modelPackage;
-                    if (model == ls::FrameGenerationModel::MakoFg)
-                        modelPackage = ls::makoFgPackagePath();
-                    else
-                        dll = global.dll ? *global.dll : ls::findShaderDll().string();
-                    this->backend.emplace(
-                        devicePicker, dll, this->fp16AtStartup, modelPackage,
-                        identifyApplicationDriver(vk), profile.lsfg_model
-                    );
+                    this->constructBackend(vk, profile, model,
+                        [&](const auto& devicePicker, const auto& dll, auto modelPackage, const auto& driver) {
+                            this->backend.emplace(
+                                devicePicker, dll, this->requestedInputs().fp16, std::move(modelPackage),
+                                driver, profile.lsfg_model
+                            );
+                        });
                 },
                 [&profile](const std::exception& error) {
                     std::cerr << "MAKO Renderer: fg-model operation=fallback requested=lossless-scaling"
@@ -1973,9 +2111,11 @@ void Root::createSwapchainContext(const vk::Vulkan& vk,
                 }
             );
             this->backendGlobal = global;
-            this->backendGlobal->allow_fp16 = this->fp16AtStartup;
+            this->runningInputs = this->requestedInputs();
+            this->startupInputs = this->runningInputs;
             this->backendProfile = profile;
             this->backendProfile->frame_generation_model = appliedModel;
+            this->startupBackendProfile = *this->backendProfile;
             if (appliedModel != profile.frame_generation_model) {
                 this->frameGenerationModelFallbackFrom =
                     profile.frame_generation_model;
@@ -1986,11 +2126,28 @@ void Root::createSwapchainContext(const vk::Vulkan& vk,
                 throw;
             backendInitializationError = frameGenerationInitializationDetail(e);
         }
+    } else if (frameGenerationAvailableOnDevice && this->backendProfile) {
+        // A natural recreation is also a boundary for a saved live choice.
+        if (!ls::sameFrameGenerationModelChoice(profile, *this->backendProfile) ||
+                profile.gpu != this->backendProfile->gpu ||
+                !this->runningInputs.sameBackend(this->effectiveInputs(),
+                    profile.frame_generation_model)) {
+            try {
+                static_cast<void>(this->backendForModel(vk, profile));
+                this->adoptBackendProfile(profile);
+            } catch (const std::exception& error) {
+                std::cerr << "MAKO Renderer: live model change failed; the "
+                             "running model stays active: "
+                          << error.what() << '\n';
+                this->rejectLiveModel(profile);
+            }
+        }
+        this->backendProfile->ultra_performance = profile.ultra_performance;
     }
 
     backend::Instance* frameGenerationBackend =
         frameGenerationAvailableOnDevice && this->backend.has_value()
-        ? &this->backend.mut() : nullptr;
+        ? &this->backendForModel(vk, *this->backendProfile) : nullptr;
     if (frameGenerationRequested && !vk.frameGenerationInteropEnabled()) {
         std::cerr << "MAKO Renderer: frame generation was enabled after the "
                      "application device was created without external interop; "
@@ -2010,12 +2167,13 @@ void Root::createSwapchainContext(const vk::Vulkan& vk,
     auto contextProfile = this->backendProfile
         ? profileForExistingBackend(profile, *this->backendProfile)
         : profile;
+    contextProfile.frame_generation_provisioned = profile.frame_generation_provisioned;
     if (!frameGenerationAvailableOnDevice)
         contextProfile.frame_generation_enabled = false;
     const auto memoryBefore = vk.deviceMemorySnapshot();
     const bool inserted = this->swapchains.emplace(swapchain,
         Swapchain(vk, frameGenerationBackend, std::move(contextProfile), info,
-            std::move(scalingShaderDll), this->fp16AtStartup,
+            std::move(scalingShaderDll), this->effectiveInputs(),
             this->presentationEnvironment.gamescopeWsiDisabled
                 ? std::optional<bool>{false} : this->gamescopeHdrActive,
             this->gamescopeDetected,
@@ -2036,6 +2194,19 @@ void Root::createSwapchainContext(const vk::Vulkan& vk,
     if (insertedContext != this->swapchains.end())
         insertedContext->second.setFrameGenerationModelFallback(
             this->frameGenerationModelFallbackFrom);
+    if (insertedContext != this->swapchains.end() && frameGenerationBackend)
+        insertedContext->second.setFrameGenerationBackendHooks({
+            .acquire = [this](const vk::Vulkan& device, const ls::GameConf& requested)
+                    -> backend::Instance& {
+                return this->backendForModel(device, requested);
+            },
+            .committed = [this](const ls::GameConf& applied) {
+                this->adoptBackendProfile(applied);
+            },
+            .failed = [this](const ls::GameConf& requested) {
+                this->rejectLiveModel(requested);
+            },
+        });
     if (insertedContext != this->swapchains.end())
         insertedContext->second.updateGamescopeFocus(this->gamescopeFocus);
     const uint64_t diagnosticsContextId =

@@ -8,7 +8,7 @@ import type {
 } from "../api/makoApi";
 import {
   LSFG_MODEL_4_0,
-  type FrameGenerationModelChoice,
+  type FrameGenerationRuntimeModel,
 } from "../config/frameGenerationModelChoice";
 import { detectedRefreshHz, partitionedEffectiveRealFps } from "../config/frameGenerationType";
 import t from "../i18n/i18n";
@@ -40,13 +40,15 @@ export interface RuntimeScalingUiState {
   phase: RuntimeApplicationPhase;
   frameGenerationActive: boolean;
   frameGenerationEnabled: boolean;
-  frameGenerationModel: FrameGenerationModelChoice | null;
+  frameGenerationModel: FrameGenerationRuntimeModel | null;
   frameGenerationMode: "off" | "fixed" | "partitioned" | "adaptive";
   frameGenerationAdaptiveStyle: "fractional" | "steady" | null;
   frameGenerationTargetFps: number | null;
   /** Partitioned's real-frame cap after the applied limits, or null in another mode. */
   frameGenerationRealFps: number | null;
   frameGenerationMultiplier: number | null;
+  /** The saved multiplier the running Renderer has read, applied or still waiting. */
+  frameGenerationRequestedMultiplier: number | null;
   frameGenerationPending: boolean;
   /** A multiplier that waits for room in the game's swapchain, usually until a restart. */
   frameGenerationPolicyPending: RuntimePendingFrameGenerationPolicy | null;
@@ -94,6 +96,7 @@ export const EMPTY_RUNTIME_SCALING_UI_STATE: RuntimeScalingUiState = {
   frameGenerationTargetFps: null,
   frameGenerationRealFps: null,
   frameGenerationMultiplier: null,
+  frameGenerationRequestedMultiplier: null,
   frameGenerationPending: false,
   frameGenerationPolicyPending: null,
   gpuHeadroomState: "off",
@@ -235,6 +238,11 @@ export function runtimeScalingUiState(
       ? appliedFrameProfile?.adaptive
         ? appliedFrameProfile.adaptive_max_multiplier
         : (appliedFrameProfile?.multiplier ?? null)
+      : null,
+    frameGenerationRequestedMultiplier: frameContext
+      ? frameContext.requested.adaptive
+        ? frameContext.requested.adaptive_max_multiplier
+        : frameContext.requested.multiplier
       : null,
     frameGenerationPending: Boolean(
       frameContext &&

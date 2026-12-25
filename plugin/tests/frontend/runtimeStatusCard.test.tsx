@@ -1,5 +1,5 @@
 import React from "react";
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 vi.mock("@decky/ui", () => ({
@@ -29,6 +29,54 @@ import { EMPTY_RUNTIME_SCALING_UI_STATE } from "../../src/utils/runtimeScalingUt
 afterEach(cleanup);
 
 describe("authoritative live status", () => {
+  test("explains a saved multiplier the running engine refuses", () => {
+    window.SP_REACT = React;
+    vi.useFakeTimers();
+    try {
+      const card = (saved: object, read: number | null) => (
+        <RuntimeStatusCard
+          activeConfig={{ ...getDefaults(), ...saved }}
+          runtimeState={{
+            ...EMPTY_RUNTIME_SCALING_UI_STATE,
+            hasContext: true,
+            frameGenerationRequestedMultiplier: read,
+          }}
+        />
+      );
+      const wait = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
+      const notice = () => screen.queryByText(/engine does not support 6×/);
+      const view = render(card({ multiplier: 6 }, 5));
+      // A game needs a moment to read any saved change.
+      wait(3000);
+      expect(notice()).toBeNull();
+      wait(1500);
+      expect(notice()).toBeTruthy();
+      // An engine that read 6x, applied or still waiting, is not refusing it.
+      view.rerender(card({ multiplier: 6 }, 6));
+      wait(5000);
+      expect(notice()).toBeNull();
+      view.rerender(card({ multiplier: 5 }, 3));
+      wait(5000);
+      expect(notice()).toBeNull();
+      // The inactive mode's saved multiplier is not the choice in use.
+      view.rerender(
+        card({ multiplier: 6, adaptive: true, adaptive_max_multiplier: 3 }, 3),
+      );
+      wait(5000);
+      expect(notice()).toBeNull();
+      view.rerender(
+        card({ multiplier: 2, adaptive: true, adaptive_max_multiplier: 6 }, 3),
+      );
+      wait(5000);
+      expect(notice()).toBeTruthy();
+      view.rerender(card({ multiplier: 6 }, null));
+      wait(5000);
+      expect(notice()).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   test("reports unavailable headroom and capacity floors without claiming a hard cap", () => {
     window.SP_REACT = React;
     const state = {
@@ -190,7 +238,7 @@ describe("authoritative live status", () => {
     ) as HTMLElement | null;
     expect(noticeList).toBeTruthy();
     expect(noticeList?.style.listStyleType).toBe("disc");
-    expect(screen.getAllByRole("listitem")).toHaveLength(5);
+    expect(screen.getAllByRole("listitem")).toHaveLength(4);
   });
 
   test("names a multiplier that waits for a game restart", () => {
@@ -214,7 +262,9 @@ describe("authoritative live status", () => {
       ),
     ).toBeTruthy();
     expect(
-      screen.queryByText("A saved change is still applying or needs a restart."),
+      screen.queryByText(
+        "A saved change is still applying or needs a restart.",
+      ),
     ).toBeNull();
     view.rerender(
       <RuntimeStatusCard
@@ -277,7 +327,9 @@ describe("authoritative live status", () => {
     expect(screen.queryByText("3×")).toBeNull();
 
     view.rerender(
-      <RuntimeStatusCard runtimeState={{ ...state, partitionedOutputLimitFps: 90 }} />,
+      <RuntimeStatusCard
+        runtimeState={{ ...state, partitionedOutputLimitFps: 90 }}
+      />,
     );
     expect(screen.getByText("1.8×")).toBeTruthy();
     view.rerender(
@@ -288,7 +340,7 @@ describe("authoritative live status", () => {
     expect(screen.getByText("3×")).toBeTruthy();
   });
 
-  test("combines the fixed menu policy and restart notice in the shared footer", () => {
+  test("places the restart notice in the shared footer", () => {
     window.SP_REACT = React;
     const { container } = render(
       <RuntimeStatusCard
@@ -313,13 +365,12 @@ describe("authoritative live status", () => {
         .querySelector('[data-mako-live-status-grid="compact-two-column"]')
         ?.contains(footer),
     ).toBe(false);
-    expect(screen.getByRole("list")).toBeTruthy();
-    expect(screen.getAllByRole("listitem")).toHaveLength(2);
+    expect(screen.queryByRole("list")).toBeNull();
   });
 
-  test("always places the Frame Generation menu policy in the shared footer", () => {
+  test("shows no menu notice, because generation continues behind Steam menus", () => {
     window.SP_REACT = React;
-    const { container } = render(
+    render(
       <RuntimeStatusCard
         runtimeState={{
           ...EMPTY_RUNTIME_SCALING_UI_STATE,
@@ -331,21 +382,10 @@ describe("authoritative live status", () => {
         }}
       />,
     );
-
-    const menuNotice = screen.getByText(
-      "Frame Generation is disabled while a Steam or Decky menu is open.",
-    );
-    const footer = menuNotice.closest('[data-mako-live-status-footer="true"]');
-    expect(footer).toBeTruthy();
-    expect(
-      container
-        .querySelector('[data-mako-live-status-grid="compact-two-column"]')
-        ?.contains(footer),
-    ).toBe(false);
+    expect(screen.queryByText(/menu is open/)).toBeNull();
     expect(screen.queryByText(/not currently generating frames/)).toBeNull();
     expect(screen.getByText("Fixed")).toBeTruthy();
     expect(screen.getByText("2×")).toBeTruthy();
-    expect(screen.queryByRole("list")).toBeNull();
   });
 
   test("keeps the compact output resolution unchanged without supersampling", () => {
@@ -438,25 +478,28 @@ describe("authoritative live status", () => {
   test.each([
     ["lsfg-quality", "LSFG 3.1 Q"],
     ["lsfg-4.0", "LSFG 4.0"],
-  ] as const)("names the applied %s model in the compact live card", (model, label) => {
-    window.SP_REACT = React;
-    render(
-      <RuntimeStatusCard
-        runtimeState={{
-          ...EMPTY_RUNTIME_SCALING_UI_STATE,
-          hasContext: true,
-          phase: "active",
-          frameGenerationActive: true,
-          frameGenerationEnabled: true,
-          frameGenerationMode: "fixed",
-          frameGenerationModel: model,
-          frameGenerationMultiplier: 2,
-        }}
-      />,
-    );
+  ] as const)(
+    "names the applied %s model in the compact live card",
+    (model, label) => {
+      window.SP_REACT = React;
+      render(
+        <RuntimeStatusCard
+          runtimeState={{
+            ...EMPTY_RUNTIME_SCALING_UI_STATE,
+            hasContext: true,
+            phase: "active",
+            frameGenerationActive: true,
+            frameGenerationEnabled: true,
+            frameGenerationMode: "fixed",
+            frameGenerationModel: model,
+            frameGenerationMultiplier: 2,
+          }}
+        />,
+      );
 
-    expect(screen.getByText(label)).toBeTruthy();
-  });
+      expect(screen.getByText(label)).toBeTruthy();
+    },
+  );
 
   test("uses the abbreviated Native Resolution label in the compact live card", () => {
     window.SP_REACT = React;

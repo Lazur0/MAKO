@@ -70,7 +70,7 @@ if(MAKO_LSFG_FP16_CONVERSION)
     target_link_libraries(mako-backend PRIVATE SPIRV-Tools-opt)
     # A Vulkan layer must not export the statically included optimizer into
     # the application's symbol namespace or interpose on another layer.
-    if(UNIX AND NOT APPLE)
+    if(UNIX AND NOT APPLE AND NOT MAKO_EXPORTS_VERSION_SCRIPT)
         target_link_libraries(mako-backend PRIVATE
             "-Wl,--exclude-libs,libSPIRV-Tools-opt.a:libSPIRV-Tools.a")
     endif()

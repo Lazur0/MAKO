@@ -1,5 +1,7 @@
 # MAKO - Frame Generation, Scaling, and Shaders on SteamOS/Linux
 
+> **Unofficial experimental fork** of [eugeniosegala/MAKO](https://github.com/eugeniosegala/MAKO) with a tabbed panel and 6x frame generation. See [FORK.md](FORK.md). The links and downloads below belong to the original project.
+
 <p align="center">
   <img src="plugin/assets/mako-logo.webp" width="256" alt="MAKO logo" />
 </p>

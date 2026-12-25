@@ -109,7 +109,7 @@ describe("generated cross-language contracts", () => {
       baseFpsCapUiMax: 120,
       targetFps: [30, 1000],
       targetFpsUiMax: 240,
-      adaptiveMaxMultiplier: [2, 5],
+      adaptiveMaxMultiplier: [2, 6],
       adaptiveMinimumBaseFps: 10,
       dynamicCadenceProbeIntervals: [
         0.1,

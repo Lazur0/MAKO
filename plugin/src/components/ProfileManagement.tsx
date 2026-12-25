@@ -5,16 +5,14 @@ import {
   ButtonItem,
   ConfirmModal,
   DialogButton,
-  Dropdown,
   Field,
   ModalRoot,
   PanelSectionRow,
   TextField,
   showModal,
 } from "@decky/ui";
+import { MakoDropdown } from "./MakoDropdown";
 import {
-  RiArrowDownSFill,
-  RiArrowUpSFill,
   RiAddLine,
   RiDeleteBinLine,
   RiEditLine,
@@ -28,16 +26,11 @@ import {
 } from "../config/configSchema";
 import { useProfileEditorModel } from "../hooks/useProfileEditorModel";
 import type { ProfilesSnapshot } from "../hooks/panelSnapshot";
-import { usePersistentCollapseState } from "../hooks/usePersistentCollapseState";
 import {
   MakoFocusable,
-  MakoSectionHeader,
   MakoSectionTail,
-  makoDialogButtonStyle,
   makoNavEntryMaintainY,
 } from "./MakoUi";
-
-const PROFILES_COLLAPSED_KEY = "mako-profiles-collapsed";
 
 const profileActionButtonStyle: CSSProperties = {
   width: "100%",
@@ -144,7 +137,6 @@ interface ProfileManagementProps {
   mainRunningApp?: AppOverview;
   sessionRunning?: boolean;
   profileRevision?: number;
-  topMargin?: CSSProperties["marginTop"];
   restoredProfiles?: ProfilesSnapshot | null;
   onProfilesLoaded?: (profiles: ProfilesSnapshot | null) => void;
 }
@@ -155,20 +147,11 @@ export function ProfileManagement({
   onProfileChange,
   onProfileReset,
   mainRunningApp,
-  topMargin,
   sessionRunning = false,
   profileRevision,
   restoredProfiles,
   onProfilesLoaded,
 }: ProfileManagementProps) {
-  const [focusedAction, setFocusedAction] = useState<
-    "create" | "edit" | "reset" | "delete" | null
-  >(null);
-  const [profilesCollapsed, setProfilesCollapsed] = usePersistentCollapseState(
-    PROFILES_COLLAPSED_KEY,
-    false,
-    "profiles",
-  );
   const {
     selectedProfile,
     selectedDetails,
@@ -259,24 +242,13 @@ export function ProfileManagement({
 
   return (
     <>
-      <style>{`
-        .Mako_ProfilesCollapseButton_Container > div > div > div > button,
-        .Mako_ProfilesCollapseButton_Container > div > div > div > div > button {
-          height: 10px !important;
-        }
-      `}</style>
-
-      <MakoSectionHeader topMargin={topMargin}>
-        {t("PROFILE_SECTION_TITLE", "Game / Process Profiles")}
-      </MakoSectionHeader>
-
       <MakoInfo as={PanelSectionRow}>
         <div
           data-mako-info="true"
           style={{
             fontSize: "11px",
             lineHeight: "1.35",
-            color: "#b8c5d6",
+            color: "#8b929a",
             marginBottom: "4px",
           }}
         >
@@ -289,7 +261,7 @@ export function ProfileManagement({
 
       {mainRunningApp && !runningProfile && (
         <PanelSectionRow>
-          <div className="Mako_BrandButton">
+          <div>
             <ButtonItem
               layout="below"
               onClick={() => void saveRunningGame()}
@@ -304,199 +276,150 @@ export function ProfileManagement({
       )}
 
       <PanelSectionRow>
-        <div
-          className="Mako_ProfilesCollapseButton_Container"
-          style={{ marginTop: "2px", marginBottom: "4px" }}
+        <Field
+          label={t("PROFILE_SAVED_LABEL", "Saved profile")}
+          childrenLayout="below"
+          childrenContainerWidth="max"
+          bottomSeparator="none"
         >
-          <ButtonItem
-            layout="below"
-            bottomSeparator="none"
-            onClick={() => setProfilesCollapsed(!profilesCollapsed)}
-          >
-            {profilesCollapsed ? (
-              <RiArrowDownSFill
-                style={{ transform: "translate(0, -13px)", fontSize: "1.5em" }}
-              />
-            ) : (
-              <RiArrowUpSFill
-                style={{ transform: "translate(0, -12px)", fontSize: "1.5em" }}
-              />
-            )}
-          </ButtonItem>
-        </div>
+          <MakoDropdown
+            rgOptions={profileOptions}
+            selectedOption={selectedProfile}
+            onChange={(option) => void switchProfile(String(option.data))}
+            disabled={isLoading || !!mainRunningApp || sessionRunning}
+          />
+        </Field>
       </PanelSectionRow>
 
-      {!profilesCollapsed && (
-        <>
-          <PanelSectionRow>
-            <Field
-              label={t("PROFILE_SAVED_LABEL", "Saved profile")}
-              childrenLayout="below"
-              childrenContainerWidth="max"
-              bottomSeparator="none"
-            >
-              <Dropdown
-                rgOptions={profileOptions}
-                selectedOption={selectedProfile}
-                onChange={(option) => void switchProfile(String(option.data))}
-                disabled={isLoading || !!mainRunningApp || sessionRunning}
-              />
-            </Field>
-          </PanelSectionRow>
-
-          {selectedDetails && (
-            <MakoInfo as={PanelSectionRow}>
-              <div
-                data-mako-info="true"
-                style={{
-                  width: "100%",
-                  padding: "6px 8px",
-                  boxSizing: "border-box",
-                  borderRadius: "4px",
-                  background: "rgba(255,255,255,0.06)",
-                  color: "#c8d3df",
-                  fontSize: "10px",
-                  lineHeight: "1.35",
-                  overflowWrap: "anywhere",
-                }}
-              >
-                <div>
-                  {selectedDetails.kind === PROFILE_KIND_DEFAULT
-                    ? t(
-                        "PROFILE_DETAIL_DEFAULT",
-                        "Open a game to save its profile",
-                      )
-                    : selectedDetails.kind === PROFILE_KIND_GAME
-                      ? t("PROFILE_DETAIL_GAME", "Saved game")
-                      : t("PROFILE_DETAIL_PROCESS", "Saved process")}
-                </div>
-                {selectedDetails.steam_app_id && (
-                  <div>
-                    {t("PROFILE_STEAM_APP_ID", "Steam app ID: {app_id}", {
-                      app_id: selectedDetails.steam_app_id,
-                    })}
-                  </div>
-                )}
-                {selectedDetails.kind !== PROFILE_KIND_DEFAULT && (
-                  <div>
-                    {selectedDetails.processes.length
-                      ? t("PROFILE_PROCESSES", "Processes: {processes}", {
-                          processes: selectedDetails.processes.join(", "),
-                        })
-                      : t(
-                          "PROFILE_PROCESSES_EMPTY",
-                          "Processes: enter one in Matched Processes below",
-                        )}
-                  </div>
-                )}
-                {mainRunningApp && (
-                  <div style={{ marginTop: "4px", color: "#d9b98c" }}>
-                    {t(
-                      "PROFILE_MANAGE_WHEN_IDLE",
-                      "Close the running game to rename or delete profiles.",
+      {selectedDetails && (
+        <MakoInfo as={PanelSectionRow}>
+          <div
+            data-mako-info="true"
+            style={{
+              width: "100%",
+              padding: "6px 8px",
+              boxSizing: "border-box",
+              borderRadius: "4px",
+              background: "rgba(255,255,255,0.06)",
+              color: "#8b929a",
+              fontSize: "10px",
+              lineHeight: "1.35",
+              overflowWrap: "anywhere",
+            }}
+          >
+            <div>
+              {selectedDetails.kind === PROFILE_KIND_DEFAULT
+                ? t("PROFILE_DETAIL_DEFAULT", "Open a game to save its profile")
+                : selectedDetails.kind === PROFILE_KIND_GAME
+                  ? t("PROFILE_DETAIL_GAME", "Saved game")
+                  : t("PROFILE_DETAIL_PROCESS", "Saved process")}
+            </div>
+            {selectedDetails.steam_app_id && (
+              <div>
+                {t("PROFILE_STEAM_APP_ID", "Steam app ID: {app_id}", {
+                  app_id: selectedDetails.steam_app_id,
+                })}
+              </div>
+            )}
+            {selectedDetails.kind !== PROFILE_KIND_DEFAULT && (
+              <div>
+                {selectedDetails.processes.length
+                  ? t("PROFILE_PROCESSES", "Processes: {processes}", {
+                      processes: selectedDetails.processes.join(", "),
+                    })
+                  : t(
+                      "PROFILE_PROCESSES_EMPTY",
+                      "Processes: enter one in Matched Processes below",
                     )}
-                  </div>
+              </div>
+            )}
+            {mainRunningApp && (
+              <div style={{ marginTop: "4px", color: "#d9b98c" }}>
+                {t(
+                  "PROFILE_MANAGE_WHEN_IDLE",
+                  "Close the running game to rename or delete profiles.",
                 )}
               </div>
-            </MakoInfo>
-          )}
-
-          <PanelSectionRow>
-            <MakoSectionTail>
-              <MakoFocusable
-                style={profileActionGridStyle}
-                flow-children="row"
-                resetNavOnEntry
-                noFocusRing
-              >
-                <MakoFocusable
-                  style={profileActionColumnStyle}
-                  flow-children="column"
-                  navEntryPreferPosition={makoNavEntryMaintainY}
-                  noFocusRing
-                >
-                  <DialogButton
-                    className="Mako_DialogButton"
-                    style={{
-                      ...profileActionButtonStyle,
-                      ...makoDialogButtonStyle(focusedAction === "create"),
-                    }}
-                    onClick={showCreateProfile}
-                    onGamepadFocus={() => setFocusedAction("create")}
-                    onGamepadBlur={() => setFocusedAction(null)}
-                    disabled={isLoading || !!mainRunningApp}
-                  >
-                    <RiAddLine size={14} />
-                    <span>{t("PROFILE_CREATE_BUTTON", "Create")}</span>
-                  </DialogButton>
-                  <DialogButton
-                    className="Mako_DialogButton"
-                    style={{
-                      ...profileActionButtonStyle,
-                      ...makoDialogButtonStyle(focusedAction === "reset"),
-                    }}
-                    onClick={showResetProfile}
-                    onGamepadFocus={() => setFocusedAction("reset")}
-                    onGamepadBlur={() => setFocusedAction(null)}
-                    disabled={isLoading}
-                  >
-                    <RiRestartLine size={14} />
-                    <span>{t("PROFILE_RESET_BTN", "Reset")}</span>
-                  </DialogButton>
-                </MakoFocusable>
-                <MakoFocusable
-                  style={profileActionColumnStyle}
-                  flow-children="column"
-                  navEntryPreferPosition={makoNavEntryMaintainY}
-                  noFocusRing
-                >
-                  <DialogButton
-                    className="Mako_DialogButton"
-                    style={{
-                      ...profileActionButtonStyle,
-                      ...makoDialogButtonStyle(focusedAction === "edit"),
-                    }}
-                    onClick={showRenameProfile}
-                    onGamepadFocus={() => setFocusedAction("edit")}
-                    onGamepadBlur={() => setFocusedAction(null)}
-                    disabled={
-                      isLoading ||
-                      selectedProfile === DEFAULT_PROFILE_NAME ||
-                      !!mainRunningApp ||
-                      sessionRunning
-                    }
-                  >
-                    <RiEditLine size={14} />
-                    <span>{t("PROFILE_RENAME_BTN", "Rename")}</span>
-                  </DialogButton>
-                  <DialogButton
-                    className="Mako_DialogButton Mako_DialogButton--danger"
-                    style={{
-                      ...profileActionButtonStyle,
-                      ...makoDialogButtonStyle(
-                        focusedAction === "delete",
-                        "danger",
-                      ),
-                    }}
-                    onClick={showDeleteProfile}
-                    onGamepadFocus={() => setFocusedAction("delete")}
-                    onGamepadBlur={() => setFocusedAction(null)}
-                    disabled={
-                      isLoading ||
-                      selectedProfile === DEFAULT_PROFILE_NAME ||
-                      !!mainRunningApp ||
-                      sessionRunning
-                    }
-                  >
-                    <RiDeleteBinLine size={14} />
-                    <span>{t("PROFILE_DELETE_BTN", "Delete")}</span>
-                  </DialogButton>
-                </MakoFocusable>
-              </MakoFocusable>
-            </MakoSectionTail>
-          </PanelSectionRow>
-        </>
+            )}
+          </div>
+        </MakoInfo>
       )}
+
+      <PanelSectionRow>
+        <MakoSectionTail>
+          <MakoFocusable
+            style={profileActionGridStyle}
+            flow-children="row"
+            resetNavOnEntry
+            noFocusRing
+          >
+            <MakoFocusable
+              style={profileActionColumnStyle}
+              flow-children="column"
+              navEntryPreferPosition={makoNavEntryMaintainY}
+              noFocusRing
+            >
+              <DialogButton
+                style={{
+                  ...profileActionButtonStyle,
+                }}
+                onClick={showCreateProfile}
+                disabled={isLoading || !!mainRunningApp}
+              >
+                <RiAddLine size={14} />
+                <span>{t("PROFILE_CREATE_BUTTON", "Create")}</span>
+              </DialogButton>
+              <DialogButton
+                style={{
+                  ...profileActionButtonStyle,
+                }}
+                onClick={showResetProfile}
+                disabled={isLoading}
+              >
+                <RiRestartLine size={14} />
+                <span>{t("PROFILE_RESET_BTN", "Reset")}</span>
+              </DialogButton>
+            </MakoFocusable>
+            <MakoFocusable
+              style={profileActionColumnStyle}
+              flow-children="column"
+              navEntryPreferPosition={makoNavEntryMaintainY}
+              noFocusRing
+            >
+              <DialogButton
+                style={{
+                  ...profileActionButtonStyle,
+                }}
+                onClick={showRenameProfile}
+                disabled={
+                  isLoading ||
+                  selectedProfile === DEFAULT_PROFILE_NAME ||
+                  !!mainRunningApp ||
+                  sessionRunning
+                }
+              >
+                <RiEditLine size={14} />
+                <span>{t("PROFILE_RENAME_BTN", "Rename")}</span>
+              </DialogButton>
+              <DialogButton
+                style={{
+                  ...profileActionButtonStyle,
+                }}
+                onClick={showDeleteProfile}
+                disabled={
+                  isLoading ||
+                  selectedProfile === DEFAULT_PROFILE_NAME ||
+                  !!mainRunningApp ||
+                  sessionRunning
+                }
+              >
+                <RiDeleteBinLine size={14} />
+                <span>{t("PROFILE_DELETE_BTN", "Delete")}</span>
+              </DialogButton>
+            </MakoFocusable>
+          </MakoFocusable>
+        </MakoSectionTail>
+      </PanelSectionRow>
     </>
   );
 }

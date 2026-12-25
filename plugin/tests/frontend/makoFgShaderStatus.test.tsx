@@ -1,5 +1,11 @@
 import React from "react";
-import { act, cleanup, render, renderHook, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  render,
+  renderHook,
+  screen,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { MakoFgShaderStatusResult } from "../../src/api/makoApi";
 
@@ -8,14 +14,21 @@ const { getMakoFgShaderStatus, prepareMakoFgShaders } = vi.hoisted(() => ({
   prepareMakoFgShaders: vi.fn(),
 }));
 
-vi.mock("../../src/api/makoApi", () => ({ getMakoFgShaderStatus, prepareMakoFgShaders }));
+vi.mock("../../src/api/makoApi", () => ({
+  getMakoFgShaderStatus,
+  prepareMakoFgShaders,
+}));
 vi.mock("@decky/ui", () => ({
   PanelSectionRow: ({ children }: { children: React.ReactNode }) => (
     <div>{children}</div>
   ),
-  ButtonItem: ({ children, onClick }: { children: React.ReactNode; onClick: () => void }) => (
-    <button onClick={onClick}>{children}</button>
-  ),
+  ButtonItem: ({
+    children,
+    onClick,
+  }: {
+    children: React.ReactNode;
+    onClick: () => void;
+  }) => <button onClick={onClick}>{children}</button>,
 }));
 vi.mock("../../src/i18n/i18n", () => ({
   default: (
@@ -89,7 +102,9 @@ describe("MAKO FG shader status", () => {
   });
 
   test("a failure shows its reason, shortened, and offers another preparation", () => {
-    expect(makoFgShaderRow(status("failed", 2, 2, "AMD GPU (FP16): device lost"))).toEqual({
+    expect(
+      makoFgShaderRow(status("failed", 2, 2, "AMD GPU (FP16): device lost")),
+    ).toEqual({
       state: "missing",
       text: "MAKO FG shaders could not be prepared",
       detail: "AMD GPU (FP16): device lost",
@@ -105,8 +120,12 @@ describe("MAKO FG shader status", () => {
     expect(canPrepareMakoFgShaders(status("failed"), true)).toBe(false);
     // An older installed Renderer may lack the command; its update prepares instead.
     expect(canPrepareMakoFgShaders(status("failed"), false, true)).toBe(false);
-    expect(canPrepareMakoFgShaders(status("not-prepared"), false, true)).toBe(false);
-    expect(makoFgShaderRow(status("failed"), true)?.text).toBe("Preparing MAKO FG shaders…");
+    expect(canPrepareMakoFgShaders(status("not-prepared"), false, true)).toBe(
+      false,
+    );
+    expect(makoFgShaderRow(status("failed"), true)?.text).toBe(
+      "Preparing MAKO FG shaders…",
+    );
     expect(makoFgShaderRow(status("unavailable"), true)).toBeNull();
   });
 
@@ -130,18 +149,34 @@ describe("MAKO FG shader status", () => {
 
   test("an older backend without the status shows no row", async () => {
     getMakoFgShaderStatus.mockRejectedValue(new Error("unknown method"));
-    render(<StatusDisplay dllDetected={false} isInstalled={true} installationStatus="" />);
+    render(
+      <StatusDisplay
+        dllDetected={false}
+        isInstalled={true}
+        installationStatus=""
+      />,
+    );
     await settle();
     expect(screen.queryByText(/MAKO FG shaders/)).toBeNull();
   });
 
   test("the button starts a preparation and the card follows it", async () => {
-    getMakoFgShaderStatus.mockResolvedValue(status("failed", 2, 2, "device lost"));
+    getMakoFgShaderStatus.mockResolvedValue(
+      status("failed", 2, 2, "device lost"),
+    );
     prepareMakoFgShaders.mockResolvedValue({ success: true, error: null });
-    render(<StatusDisplay dllDetected={true} isInstalled={true} installationStatus="" />);
+    render(
+      <StatusDisplay
+        dllDetected={true}
+        isInstalled={true}
+        installationStatus=""
+      />,
+    );
     await settle();
     expect(screen.getByText("device lost")).toBeTruthy();
-    getMakoFgShaderStatus.mockResolvedValue(status("failed", 2, 2, "device lost"));
+    getMakoFgShaderStatus.mockResolvedValue(
+      status("failed", 2, 2, "device lost"),
+    );
     await act(async () => screen.getByText("Prepare MAKO FG shaders").click());
     await settle();
     expect(prepareMakoFgShaders).toHaveBeenCalledTimes(1);
@@ -157,13 +192,24 @@ describe("MAKO FG shader status", () => {
 
   test("a preparation that cannot start leaves the button in place", async () => {
     getMakoFgShaderStatus.mockResolvedValue(status("not-prepared"));
-    prepareMakoFgShaders.mockResolvedValue({ success: false, error: "MAKO Renderer is not installed" });
-    render(<StatusDisplay dllDetected={true} isInstalled={true} installationStatus="" />);
+    prepareMakoFgShaders.mockResolvedValue({
+      success: false,
+      error: "MAKO Renderer is not installed",
+    });
+    render(
+      <StatusDisplay
+        dllDetected={true}
+        isInstalled={true}
+        installationStatus=""
+      />,
+    );
     await settle();
     await act(async () => screen.getByText("Prepare MAKO FG shaders").click());
     await settle();
     expect(screen.getByText("Prepare MAKO FG shaders")).toBeTruthy();
-    expect(screen.getByText("MAKO FG shaders compile at the next game launch")).toBeTruthy();
+    expect(
+      screen.getByText("MAKO FG shaders compile at the next game launch"),
+    ).toBeTruthy();
   });
 
   test("a pending Renderer update keeps the row but offers only the update", async () => {
@@ -177,30 +223,56 @@ describe("MAKO FG shader status", () => {
       />,
     );
     await settle();
-    expect(screen.getByText("MAKO FG shaders compile at the next game launch")).toBeTruthy();
+    expect(
+      screen.getByText("MAKO FG shaders compile at the next game launch"),
+    ).toBeTruthy();
     expect(screen.queryByText("Prepare MAKO FG shaders")).toBeNull();
   });
 
   test("the status card shows the row for an installed Renderer only", async () => {
     getMakoFgShaderStatus.mockResolvedValue(status("ready", 2, 2));
     const { rerender } = render(
-      <StatusDisplay dllDetected={true} isInstalled={false} installationStatus="" />,
+      <StatusDisplay
+        dllDetected={true}
+        isInstalled={false}
+        installationStatus=""
+      />,
     );
     await settle();
     expect(getMakoFgShaderStatus).not.toHaveBeenCalled();
-    rerender(<StatusDisplay dllDetected={true} isInstalled={true} installationStatus="" />);
+    rerender(
+      <StatusDisplay
+        dllDetected={true}
+        isInstalled={true}
+        installationStatus=""
+      />,
+    );
     await settle();
     expect(screen.getByText("MAKO FG shaders ready")).toBeTruthy();
   });
 
   test("the shader row sits between the Renderer and the optional Lossless Scaling rows", async () => {
     getMakoFgShaderStatus.mockResolvedValue(status("ready", 2, 2));
-    render(<StatusDisplay dllDetected={false} isInstalled={true} installationStatus="" />);
+    render(
+      <StatusDisplay
+        dllDetected={false}
+        isInstalled={true}
+        installationStatus=""
+      />,
+    );
     await settle();
     const renderer = screen.getByText("MAKO Renderer installed");
     const shaders = screen.getByText("MAKO FG shaders ready");
-    const lossless = screen.getByText("Lossless Scaling not installed (optional)");
-    expect(renderer.compareDocumentPosition(shaders) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(shaders.compareDocumentPosition(lossless) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const lossless = screen.getByText(
+      "Lossless Scaling not installed (optional)",
+    );
+    expect(
+      renderer.compareDocumentPosition(shaders) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      shaders.compareDocumentPosition(lossless) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 });

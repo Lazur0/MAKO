@@ -42,18 +42,23 @@ describe("i18n runtime", () => {
   });
 
   it.each(["tchinese", "zh_TW", "zh-Hant", "zh-Hant-TW", "zh_HK", "zh-MO"])(
-    "uses the Taiwan catalog for %s", (locale) => {
+    "uses the Taiwan catalog for %s",
+    (locale) => {
       setSteamLanguage(locale);
       expect(getCurrentLanguage()).toBe("zh-TW");
       expect(getLanguageName()).toBe("繁體中文 (台灣)");
       expect(t("CONTENT_FPS_MULTIPLIER", "Frame Generation")).toBe("影格生成");
-      expect(t("PROFILE_SAVE_RUNNING", "Save profile for {game}", { game: "Portal 2" }))
-        .toBe("為 Portal 2 儲存設定檔");
+      expect(
+        t("PROFILE_SAVE_RUNNING", "Save profile for {game}", {
+          game: "Portal 2",
+        }),
+      ).toBe("為 Portal 2 儲存設定檔");
     },
   );
 
   it.each(["schinese", "zh", "zh_CN", "zh-SG", "zh-Hans-TW"])(
-    "keeps Simplified Chinese for %s", (locale) => {
+    "keeps Simplified Chinese for %s",
+    (locale) => {
       setSteamLanguage(locale);
       expect(getCurrentLanguage()).toBe("zh");
       expect(getLanguageName()).toBe("简体中文");
@@ -110,8 +115,8 @@ describe("i18n runtime", () => {
     (locale) => {
       setSteamLanguage(locale);
       expect(getCurrentLanguage()).toBe("de");
-      expect(t("SCALING_ENABLED", "Enable Scaling (Restart)")).toBe(
-        "Skalierung aktivieren (Neustart)",
+      expect(t("SCALING_ENABLED", "Enable Scaling")).toBe(
+        "Skalierung aktivieren",
       );
       expect(
         t("PROFILE_SAVE_RUNNING", "Save profile for {game}", {
@@ -172,8 +177,8 @@ describe("i18n runtime", () => {
       expect(t("CONTENT_FPS_MULTIPLIER", "Frame Generation")).toBe(
         "Kare Oluşturma",
       );
-      expect(t("SCALING_ENABLED", "Enable Scaling (Restart)")).toBe(
-        "Ölçeklemeyi Etkinleştir (Yeniden başlat)",
+      expect(t("SCALING_ENABLED", "Enable Scaling")).toBe(
+        "Ölçeklemeyi Etkinleştir",
       );
       expect(
         t("PROFILE_SAVE_RUNNING", "Save profile for {game}", {

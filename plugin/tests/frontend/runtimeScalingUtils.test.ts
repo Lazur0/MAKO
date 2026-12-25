@@ -272,6 +272,18 @@ describe("runtime scaling availability", () => {
     });
   });
 
+  test("reports the multiplier the running engine has read, not only the applied one", () => {
+    const requested = (changes: object) =>
+      runtimeScalingUiState(
+        status([
+          { ...context, requested: { ...context.requested, ...changes } } as RuntimeContextState,
+        ]),
+        "game",
+      ).frameGenerationRequestedMultiplier;
+    expect(requested({ adaptive: false, multiplier: 6, adaptive_max_multiplier: 3 })).toBe(6);
+    expect(requested({ adaptive: true, multiplier: 6, adaptive_max_multiplier: 4 })).toBe(4);
+  });
+
   test("uses the active scaling owner for authoritative extents and method", () => {
     const scalingContext = {
       ...context,

@@ -38,7 +38,7 @@ endif()
 # untracked paths so two local binaries from the same release line cannot
 # produce indistinguishable diagnostics. Keep this configure-time only: the
 # Vulkan presentation path must never inspect Git or hash files at runtime.
-set(MAKO_BUILD_FINGERPRINT "${MAKO_VERSION}")
+set(MAKO_BUILD_FINGERPRINT "${MAKO_VERSION}.6x-experimental")
 find_program(MAKO_GIT_EXECUTABLE NAMES git)
 if(MAKO_GIT_EXECUTABLE)
     execute_process(

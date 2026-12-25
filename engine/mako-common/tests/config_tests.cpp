@@ -1059,16 +1059,16 @@ int main() {
     const auto fixedMultiplierPath = directory / "fixed-multiplier.toml";
     writeText(fixedMultiplierPath, R"(version = 2
 [[profile]]
-multiplier = 5
+multiplier = 6
 )");
     const ls::ConfigFile fixedMultiplierConfiguration(fixedMultiplierPath);
-    expect(fixedMultiplierConfiguration.profiles().front().multiplier == 5,
-        "The fixed multiplier must accept the supported 5x maximum");
+    expect(fixedMultiplierConfiguration.profiles().front().multiplier == 6,
+        "The fixed multiplier must accept the supported 6x maximum");
 
     const auto invalidFixedMultiplierPath = directory / "invalid-fixed-multiplier.toml";
     writeText(invalidFixedMultiplierPath, R"(version = 2
 [[profile]]
-multiplier = 6
+multiplier = 7
 )");
     bool invalidFixedMultiplierRejected = false;
     try {
@@ -1077,7 +1077,7 @@ multiplier = 6
         invalidFixedMultiplierRejected = true;
     }
     expect(invalidFixedMultiplierRejected,
-        "Fixed multipliers above the supported 5x maximum must be rejected");
+        "Fixed multipliers above the supported 6x maximum must be rejected");
 
     const auto partitionedPath = directory / "partitioned.toml";
     writeText(partitionedPath, R"(version = 2

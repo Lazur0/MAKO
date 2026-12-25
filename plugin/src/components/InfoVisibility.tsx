@@ -9,7 +9,6 @@ import {
   useEffect,
   useLayoutEffect,
   useRef,
-  useState,
   type FocusEventHandler,
   type ReactNode,
 } from "react";
@@ -19,7 +18,6 @@ import t from "../i18n/i18n";
 import { findFocusScrollContainer } from "../utils/focusScrollUtils";
 import {
   MakoFocusable,
-  makoDialogButtonStyle,
   type MakoFocusEvent,
 } from "./MakoUi";
 import { InfoHiddenContext } from "./MakoInfo";
@@ -110,11 +108,11 @@ function adjacentControl(
 /** Keep help visibility local to the panel, independent of game profiles. */
 export function InfoVisibility({ children }: { children: ReactNode }) {
   const [hidden, setHidden] = usePersistentCollapseState(
-    "mako-info-hidden",
-    false,
+    // Hidden by default: explanations are most of the panel's scrolling.
+    "mako-tabs-info-hidden",
+    true,
     "MAKO Decky information",
   );
-  const [focused, setFocused] = useState(false);
   const ribbon = useRef<HTMLDivElement>(null);
   const scrollFrame = useRef<number>();
   const pendingFocusGroup = useRef<HTMLElement | null>(null);
@@ -302,8 +300,9 @@ export function InfoVisibility({ children }: { children: ReactNode }) {
     setHidden((current) => !current);
   };
 
+  // Y, because L1 and R1 switch between the panel's tabs.
   const onButtonDown = (event: GamepadEvent) => {
-    if (event.detail.button !== GamepadButton.BUMPER_RIGHT) return;
+    if (event.detail.button !== GamepadButton.OPTIONS) return;
     event.preventDefault();
     event.stopPropagation();
     if (!event.detail.is_repeat) toggle(event.target as HTMLElement);
@@ -324,6 +323,7 @@ export function InfoVisibility({ children }: { children: ReactNode }) {
         return true;
       }}
       onButtonDown={onButtonDown}
+      onOptionsActionDescription={label}
       onFocusCapture={onFocusCapture}
       onBlurCapture={onBlurCapture}
       onGamepadFocus={onGamepadFocus}
@@ -369,23 +369,16 @@ export function InfoVisibility({ children }: { children: ReactNode }) {
         ref={ribbon}
         data-mako-info-toggle="true"
         style={{
-          position: "sticky",
-          bottom: "8px",
-          zIndex: 5,
           display: "flex",
           justifyContent: "flex-end",
-          margin: "8px 12px",
-          pointerEvents: "none",
+          margin: "8px 0",
         }}
       >
         <DialogButton
           aria-label={label}
           aria-pressed={hidden}
           onClick={() => toggle()}
-          onGamepadFocus={() => setFocused(true)}
-          onGamepadBlur={() => setFocused(false)}
           style={{
-            ...makoDialogButtonStyle(focused),
             display: "flex",
             alignItems: "center",
             gap: "6px",
@@ -393,23 +386,21 @@ export function InfoVisibility({ children }: { children: ReactNode }) {
             minWidth: 0,
             height: "28px",
             padding: "4px 9px",
-            borderRadius: "6px",
             fontSize: "11px",
             lineHeight: 1.2,
-            pointerEvents: "auto",
           }}
         >
           <span
             aria-hidden="true"
             style={{
-              border: "1px solid rgba(200, 230, 240, 0.6)",
+              border: "1px solid currentColor",
               borderRadius: "3px",
               padding: "1px 4px",
               fontSize: "10px",
               fontWeight: 700,
             }}
           >
-            R1
+            Y
           </span>
           {label}
         </DialogButton>

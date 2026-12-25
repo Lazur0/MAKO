@@ -77,7 +77,8 @@ from .profile_storage import (
 from .process_detection import is_matchable_process_name
 
 
-WRAPPER_FORMAT_VERSION = 89
+WRAPPER_FORMAT_VERSION = 90
+LIVE_SWITCHES_RENDERER_REQUIRED = '"${MAKO_LIVE_SWITCHES:-1}"'
 WRAPPER_FORMAT_MARKER = f"# mako-wrapper-format: {WRAPPER_FORMAT_VERSION}"
 HOST_COMPATIBILITY_MARKER = "# mako-host-compatibility: aarch64-passthrough-v1"
 DIAGNOSTICS_DEFAULT_MARKER = (
@@ -367,9 +368,11 @@ def script_configuration_lines(
         "mako_gamescope_wsi_required="
         f"{1 if config.get('gamescope_wsi_compatibility', False) else 0}"
     )
+    # The Renderer loads with every feature off, so Frame Generation and Scaling
+    # can be switched on in the running game. MAKO_LIVE_SWITCHES=0 opts out.
     lines.append(
         "mako_renderer_required="
-        f"{1 if (config.get('frame_generation_provisioned', True) or config.get('scaling_enabled', False) or not config.get('disable_hdr_exposure', True)) else 0}"
+        f"{1 if (config.get('frame_generation_provisioned', True) or config.get('scaling_enabled', False) or not config.get('disable_hdr_exposure', True)) else LIVE_SWITCHES_RENDERER_REQUIRED}"
     )
     lines.append(
         "mako_spatial_scaling_required="

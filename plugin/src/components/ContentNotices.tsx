@@ -261,7 +261,7 @@ export function ContentNotices({
             {t("CONTENT_RUNNING", "running.")}{" "}
             {t(
               "PROFILE_CAPTURE_READY",
-              "MAKO selects saved profiles automatically. If this game is new, save it below; restart the game after changing restart-only settings.",
+              "MAKO selects saved profiles automatically. A new game gets its own profile at your first change; restart the game after changing restart-only settings.",
             )}
           </div>
         </MakoInfo>
@@ -321,7 +321,7 @@ export function ContentNotices({
                 "Update installs this plugin's MAKO Renderer and MAKO FG and refreshes every installed Flatpak runtime extension.",
               )}
             </MakoInfo>
-            <div className="Mako_BrandButton">
+            <div>
               <ButtonItem
                 layout="below"
                 bottomSeparator="none"

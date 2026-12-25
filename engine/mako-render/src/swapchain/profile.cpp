@@ -110,7 +110,10 @@ void Swapchain::updatePartitionedOutputLimit(const DiagnosticsClock::time_point 
 }
 
 void Swapchain::applyGamescopeFocus(const DiagnosticsClock::time_point now) {
-    const auto focused = this->gamescopeFocus.fresh(now)
+    const bool suspendInMenus = steamMenuSuspensionEnabled();
+    // Without menu suspension, Steam focus is only a transport boundary: the
+    // ordinary scheduling used when focus is unknown keeps generating.
+    const auto focused = suspendInMenus && this->gamescopeFocus.fresh(now)
         ? this->gamescopeFocus.gameFocused : std::nullopt;
     const bool eligible = this->privateOrderedTransport &&
         effectiveFrameGenerationEnabled(this->profile, this->gamescopeRefreshHz) &&
@@ -121,6 +124,12 @@ void Swapchain::applyGamescopeFocus(const DiagnosticsClock::time_point now) {
         this->gamescopeFocus.returnSequence != this->lastFocusReturnSequence;
     if (returned)
         this->lastFocusReturnSequence = this->gamescopeFocus.returnSequence;
+    if (!suspendInMenus) {
+        if (eligible && returned)
+            this->recoveryState.orderedAcquireRecovery
+                .armTransitionRecreation();
+        return;
+    }
     if ((this->steamMenuSuspended && !suspended) || (eligible && returned)) {
         const bool applyDeferredPolicy =
             this->generationPolicyResetGate.consumeOnResume();
@@ -173,12 +182,17 @@ void Swapchain::applyGamescopeFocus(const DiagnosticsClock::time_point now) {
 }
 
 ProfileUpdateDecision Swapchain::updateProfile(
-        const ls::GameConf& nextProfile,
+        const ls::GameConf& updatedProfile,
         const uint64_t runtimeStateRevision,
         const ls::GameConf* requestedProfile,
-        const bool processRestartPending) {
-    this->runtimeStatusState.requestedProfile = requestedProfile
-        ? *requestedProfile : nextProfile;
+        const bool processRestartPending,
+        const LiveProfileUpdate* live) {
+    const bool provisioningLive = live && live->frameGenerationProvisioning;
+    const auto nextProfile = pauseInsteadOfUnprovisioning(
+        updatedProfile, this->profile, provisioningLive);
+    this->runtimeStatusState.requestedProfile = pauseInsteadOfUnprovisioning(
+        requestedProfile ? *requestedProfile : updatedProfile,
+        this->profile, provisioningLive);
     this->runtimeStatusState.stateRevision = runtimeStateRevision;
     this->runtimeStatusState.processRestartPending = processRestartPending;
     this->runtimeStatusState.error.reset();
@@ -228,6 +242,28 @@ ProfileUpdateDecision Swapchain::updateProfile(
         (this->colorPipeline.encoding == backend::FrameEncoding::Hdr10Pq ||
          this->colorPipeline.encoding == backend::FrameEncoding::Hdr10PqPacked) &&
         this->frameGenerationHdrReducedPrecision != ls::hdrApproximateGeneration(nextProfile.hdr_quality);
+    const auto requestedInputs = live ? live->inputs : this->backendInputs;
+    const FrameGenerationResourceRequest backendRequest{
+        .profile = nextProfile, .inputs = requestedInputs};
+    const bool backendInputsChanged = resourcesAvailable &&
+        !this->backendInputs.sameBackend(
+            requestedInputs, nextProfile.frame_generation_model);
+    if (live && !resourcesAvailable)
+        this->backendInputs = requestedInputs;
+    // Native Resolution inside the bridge reads neither input.
+    const bool scalerInputsUsed = live && nextProfile.scaling_enabled &&
+        this->profile.scaling_enabled && !this->info.bridgeDisplayResize;
+    const bool spatialInputsChanged = scalerInputsUsed &&
+        this->spatialScaler.has_value() && (
+            this->fp16Requested != requestedInputs.fp16 ||
+            (ls::licensedScalingModelRequested(
+                ls::effectiveScalingMethod(nextProfile)) &&
+                this->scalingShaderDll != live->scalingShaderDll));
+    if (live && !this->spatialScaler)
+        this->fp16Requested = requestedInputs.fp16;
+    if (scalerInputsUsed && !ls::licensedScalingModelRequested(
+            ls::effectiveScalingMethod(this->profile)))
+        this->scalingShaderDll = live->scalingShaderDll;
     auto plan = planProfileUpdate(
         this->profile, nextProfile, this->destinationImages.size(),
         resourcesAvailable, this->spatialScaler.has_value(),
@@ -240,13 +276,19 @@ ProfileUpdateDecision Swapchain::updateProfile(
         this->displayTargetRefreshHz(),
         this->colorPipeline.encoding == backend::FrameEncoding::Hdr10Pq ||
             this->colorPipeline.encoding == backend::FrameEncoding::Hdr10PqPacked,
-        hdrFrameGenerationPrecisionChanged, this->info.bridgeDisplayResize
+        hdrFrameGenerationPrecisionChanged, this->info.bridgeDisplayResize,
+        static_cast<bool>(this->backendHooks.acquire),
+        {
+            .frameGenerationProvisioning = provisioningLive,
+            .scaling = live && live->scaling,
+            .swapchainContract = live && live->swapchainContract,
+            .backendInputsChanged = backendInputsChanged,
+            .spatialInputsChanged = spatialInputsChanged,
+        }
     );
     auto decision = plan.decision;
     if (decision.frameGenerationPrivateRebuild) {
-        const FrameGenerationResourceRequest request{
-            .profile = nextProfile,
-        };
+        const auto& request = backendRequest;
         if (this->frameGenerationTransition.pendingRequest() &&
                 !(this->frameGenerationTransition.value() == request)) {
             this->preparedFrameGenerationResources.reset();
@@ -278,6 +320,8 @@ ProfileUpdateDecision Swapchain::updateProfile(
                       << " action=prepare-private-context\n";
         }
     } else if (!hdrFrameGenerationPrecisionChanged &&
+            !this->backendChoiceChanged(backendRequest) &&
+            this->profile.ultra_performance == nextProfile.ultra_performance &&
             ls::effectiveFlowScale(this->profile) ==
                 ls::effectiveFlowScale(nextProfile) &&
             ls::effectiveMakoFgMode(this->profile) ==
@@ -303,6 +347,8 @@ ProfileUpdateDecision Swapchain::updateProfile(
             .antiAliasing = !this->info.bridgeDisplayResize &&
                 nextProfile.scaling_anti_aliasing,
             .hdrQuality = nextProfile.hdr_quality,
+            .fp16 = scalerInputsUsed ? requestedInputs.fp16 : this->fp16Requested,
+            .shaderDll = scalerInputsUsed ? live->scalingShaderDll : this->scalingShaderDll,
         };
         if (this->spatialTransition.pendingRequest() &&
                 !(this->spatialTransition.value() == request)) {
@@ -327,7 +373,7 @@ ProfileUpdateDecision Swapchain::updateProfile(
                       << request.antiAliasing
                       << " action=rebuild-private-scaler\n";
         }
-    } else if ((this->info.bridgeDisplayResize ||
+    } else if (!spatialInputsChanged && (this->info.bridgeDisplayResize ||
             (ls::effectiveScalingMethod(nextProfile) ==
                 ls::effectiveScalingMethod(this->profile) &&
             nextProfile.scaling_sharpness ==
@@ -505,7 +551,7 @@ ProfileUpdateDecision Swapchain::updateProfile(
         this->gpuLoadMonitorInitialized = false;
     const auto profileUpdateNow = DiagnosticsClock::now();
     const bool confirmedSteamMenuSuspension =
-        this->privateOrderedTransport &&
+        steamMenuSuspensionEnabled() && this->privateOrderedTransport &&
         this->gamescopeFocus.fresh(profileUpdateNow) &&
         this->gamescopeFocus.gameFocused == false;
     this->profile = std::move(plan.appliedProfile);
@@ -817,7 +863,7 @@ void Swapchain::updateGamescopeRefreshRate(
     const bool automaticTargetChanged = previousTarget != this->profile.target_fps;
     const auto refreshUpdateNow = DiagnosticsClock::now();
     const bool confirmedSteamMenuSuspension =
-        this->privateOrderedTransport &&
+        steamMenuSuspensionEnabled() && this->privateOrderedTransport &&
         this->gamescopeFocus.fresh(refreshUpdateNow) &&
         this->gamescopeFocus.gameFocused == false;
     if (automaticTargetChanged) {

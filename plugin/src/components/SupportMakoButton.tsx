@@ -52,7 +52,6 @@ export function SupportMakoButton({ separated }: { separated: boolean }) {
   return (
     <PanelSectionRow>
       <div
-        className="Mako_BrandButton"
         style={{ marginTop: separated ? "8px" : undefined }}
       >
         <ButtonItem layout="below" bottomSeparator="none" onClick={openSupport}>

@@ -26,6 +26,8 @@ const mocks = vi.hoisted(() => ({
   deleteProfileShaders: vi.fn(),
   reloadProfileShaders: vi.fn(),
   createProfile: vi.fn(),
+  captureGameProfile: vi.fn(),
+  createGameProfile: vi.fn(),
   getProfiles: vi.fn(),
   showModal: vi.fn(),
   closeSideMenus: vi.fn(),
@@ -38,15 +40,43 @@ function empty() {
   return null;
 }
 vi.mock("@decky/ui", () => ({
+  Tabs: ({
+    tabs,
+    activeTab,
+    onShowTab,
+  }: {
+    tabs: { id: string; content: React.ReactNode }[];
+    activeTab: string;
+    onShowTab: (id: string) => void;
+  }) => (
+    <div data-active-tab={activeTab}>
+      {tabs.map(({ id }) => (
+        <button key={id} onClick={() => onShowTab(id)}>
+          tab:{id}
+        </button>
+      ))}
+      {tabs.find(({ id }) => id === activeTab)?.content}
+    </div>
+  ),
   Router: { MainRunningApp: { appid: 123, display_name: "Test Game" } },
   Navigation: {
     CloseSideMenus: mocks.closeSideMenus,
     OpenQuickAccessMenu: mocks.openQuickAccessMenu,
   },
   QuickAccessTab: { Decky: 999 },
+  Focusable: pass,
   PanelSection: pass,
   PanelSectionRow: pass,
-  ButtonItem: pass,
+  DialogButton: pass,
+  ButtonItem: ({
+    children,
+    onClick,
+  }: {
+    children: React.ReactNode;
+    onClick?: () => void;
+  }) => <button onClick={onClick}>{children}</button>,
+  Field: empty,
+  ToggleField: empty,
   showModal: mocks.showModal,
 }));
 vi.mock("../../src/api/makoApi", () => ({
@@ -55,6 +85,8 @@ vi.mock("../../src/api/makoApi", () => ({
   deleteProfileShaders: mocks.deleteProfileShaders,
   reloadProfileShaders: mocks.reloadProfileShaders,
   createProfile: mocks.createProfile,
+  captureGameProfile: mocks.captureGameProfile,
+  createGameProfile: mocks.createGameProfile,
   getProfiles: mocks.getProfiles,
 }));
 vi.mock("../../src/hooks/useMakoHooks", async (importOriginal) => ({
@@ -84,7 +116,6 @@ vi.mock("../../src/components/InfoVisibility", () => ({
 }));
 vi.mock("../../src/components/MakoUi", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/components/MakoUi")>()),
-  MakoButtonTheme: empty,
   MakoReleaseIdentity: empty,
 }));
 vi.mock("../../src/components/ContentNotices", () => ({
@@ -166,7 +197,9 @@ vi.mock("../../src/components/FeatureSettings", () => ({
     onDeleteShaders,
     onRefreshShaders,
     onCustomizeShaders,
+    editorKey,
   }: {
+    editorKey?: string | number;
     config: ReturnType<typeof getDefaults>;
     onConfigChange: (field: string, value: number) => void;
     onDeleteShaders: (ids: string[]) => Promise<void>;
@@ -185,6 +218,7 @@ vi.mock("../../src/components/FeatureSettings", () => ({
       <button onClick={() => void onCustomizeShaders()}>
         Customize shaders
       </button>
+      <span data-testid="editor-key">{editorKey}</span>
       <span>Native target: {config.target_fps}</span>
       <button onClick={() => void onDeleteShaders(["custom/Tone"])}>
         Delete custom
@@ -202,6 +236,25 @@ vi.mock("../../src/i18n/i18n", () => ({
 
 import { Content } from "../../src/components/Content";
 import { EMPTY_RUNTIME_SCALING_UI_STATE } from "../../src/utils/runtimeScalingUtils";
+import { showErrorToast } from "../../src/utils/toastUtils";
+
+function openTab(id: string) {
+  fireEvent.click(screen.getByText(`tab:${id}`));
+}
+function openProfiles() {
+  openTab("settings");
+  fireEvent.click(screen.getByText("Game / Process Profiles"));
+}
+
+function gameDetails(profile: string, processes: string[]) {
+  return {
+    profile_name: profile,
+    display_name: "Test Game",
+    kind: "game",
+    processes,
+    steam_app_id: "123",
+  };
+}
 
 function configForMode(mode: string) {
   return {
@@ -228,6 +281,7 @@ beforeEach(() => {
     success: true,
     profiles: ["mako", "Streaming"],
     current_profile: "mako",
+    profile_details: [gameDetails("mako", ["game.exe"])],
   });
   mocks.createProfile.mockResolvedValue({
     success: true,
@@ -329,6 +383,7 @@ test("profile selection drains queued edits before persisting the stream selecti
   fireEvent.change(screen.getByLabelText("Shared shader sharpness"), {
     target: { value: "0.73" },
   });
+  openProfiles();
   fireEvent.click(screen.getByText("Select Streaming"));
   await act(async () => {});
   expect(mocks.setCurrentProfile).not.toHaveBeenCalled();
@@ -359,6 +414,7 @@ test("new profiles copy settings only after the real save queue finishes", async
   fireEvent.change(screen.getByLabelText("Shared shader sharpness"), {
     target: { value: "0.73" },
   });
+  openProfiles();
   fireEvent.click(screen.getByText("Create Streaming"));
   await act(async () => {});
   expect(mocks.createProfile).not.toHaveBeenCalled();
@@ -389,6 +445,7 @@ test("creating a profile in a stream redirects later edits and retains selection
   fireEvent.change(screen.getByLabelText("Shared shader sharpness"), {
     target: { value: "0.73" },
   });
+  openProfiles();
   fireEvent.click(screen.getByText("Create Streaming"));
   await act(async () => {});
   expect(mocks.createProfile).toHaveBeenCalledWith("Streaming", "mako");
@@ -576,4 +633,192 @@ test("a failed write reconciles directly without waiting on its own queue", asyn
       .value,
   ).toBe("0.5");
   expect(screen.queryByText("Loading profile settings...")).toBeNull();
+});
+
+/** The running game starts without a profile and shows Default ("mako"). */
+function startWithoutProfile() {
+  let details: ReturnType<typeof gameDetails>[] = [];
+  let selected = "mako";
+  mocks.getProfiles.mockImplementation(async () => ({
+    success: true,
+    profiles: ["mako"],
+    current_profile: selected,
+    profile_details: details,
+  }));
+  mocks.syncCurrentProfile.mockImplementation(async () => ({
+    success: true,
+    game_running: true,
+    profile_name: selected,
+    power_source: mocks.powerSource,
+  }));
+  mocks.setCurrentProfile.mockImplementation(async (profile: string) => {
+    selected = profile;
+    return { success: true };
+  });
+  return (processes: string[]) => {
+    details = [gameDetails("Test-Game", processes)];
+    return { success: true, profile_name: "Test-Game" };
+  };
+}
+const sharpnessInput = () =>
+  screen.getByLabelText("Shared shader sharpness") as HTMLInputElement;
+const editSharpness = (value: string) =>
+  fireEvent.change(sharpnessInput(), { target: { value } });
+
+test("the first change creates the running game's profile and keeps Default untouched", async () => {
+  const created = startWithoutProfile();
+  let finishCapture!: () => void;
+  mocks.captureGameProfile.mockImplementation(async () => {
+    await new Promise<void>((resolve) => (finishCapture = resolve));
+    return created(["game.exe"]);
+  });
+  render(<Content />);
+  await act(async () => {});
+  expect(mocks.captureGameProfile).not.toHaveBeenCalled();
+
+  editSharpness("0.6");
+  await act(async () => {});
+  // Edits made while the profile is created are shown and kept too.
+  editSharpness("0.73");
+  expect(sharpnessInput().value).toBe("0.73");
+  await act(async () => finishCapture());
+  expect(mocks.captureGameProfile).toHaveBeenCalledOnce();
+  expect(mocks.captureGameProfile).toHaveBeenCalledWith(
+    "123",
+    "Test Game",
+    "mako",
+  );
+  expect(mocks.createGameProfile).not.toHaveBeenCalled();
+  expect(mocks.updateProfileConfigFields.mock.calls).toEqual([
+    ["Test-Game", { vkbasalt_sharpness: 0.73 }, "handheld"],
+  ]);
+  expect(mocks.setCurrentProfile).toHaveBeenCalledWith("Test-Game");
+  expect(sharpnessInput().value).toBe("0.73");
+
+  // Later changes use the ordinary writer on the same profile.
+  editSharpness("0.8");
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(300);
+  });
+  expect(mocks.captureGameProfile).toHaveBeenCalledOnce();
+  expect(mocks.updateProfileConfigFields).toHaveBeenLastCalledWith(
+    "Test-Game",
+    { vkbasalt_sharpness: 0.8 },
+    "handheld",
+  );
+});
+
+test("the first change keeps the editor visible, in place and focused", async () => {
+  const created = startWithoutProfile();
+  let finishCapture!: () => void;
+  mocks.captureGameProfile.mockImplementation(async () => {
+    await new Promise<void>((resolve) => (finishCapture = resolve));
+    return created(["game.exe"]);
+  });
+  render(<Content />);
+  await act(async () => {});
+  const input = sharpnessInput();
+  const key = screen.getByTestId("editor-key").textContent;
+  input.focus();
+  const expectSteady = () => {
+    expect(sharpnessInput()).toBe(input);
+    expect(input.closest("[hidden]")).toBeNull();
+    expect(document.activeElement).toBe(input);
+    expect(screen.getByTestId("editor-key").textContent).toBe(key);
+  };
+  let finishLoad!: () => void;
+  mocks.loadGate = new Promise<void>((resolve) => (finishLoad = resolve));
+  editSharpness("0.73");
+  await act(async () => {});
+  await act(async () => finishCapture());
+  // The new profile is being read; a running-game check arrives meanwhile.
+  expectSteady();
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(2000);
+  });
+  expectSteady();
+  await act(async () => finishLoad());
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(6000);
+  });
+  expectSteady();
+  expect(input.value).toBe("0.73");
+
+  // Choosing another profile still starts a new editor.
+  openProfiles();
+  await act(async () => {
+    fireEvent.click(screen.getByText("Select Streaming"));
+  });
+  expect(screen.getByTestId("editor-key").textContent).not.toBe(key);
+});
+
+test("loading another profile keeps the page height", async () => {
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(900);
+  render(<Content />);
+  await act(async () => {});
+  const box = () =>
+    sharpnessInput().closest("[hidden]")?.parentElement as HTMLElement;
+  let finishLoad!: () => void;
+  mocks.loadGate = new Promise<void>((resolve) => (finishLoad = resolve));
+  fireEvent.change(screen.getByLabelText("Power set"), {
+    target: { value: "docked" },
+  });
+  await act(async () => {});
+  const loading = box();
+  expect(loading.style.minHeight).toBe("900px");
+  await act(async () => finishLoad());
+  expect(loading.style.minHeight).toBe("");
+  vi.restoreAllMocks();
+});
+
+test("a game that is still loading gets its profile now and its processes later", async () => {
+  const created = startWithoutProfile();
+  mocks.captureGameProfile.mockResolvedValue({
+    success: false,
+    error: "No game process",
+  });
+  mocks.createGameProfile.mockImplementation(async () => created([]));
+  render(<Content />);
+  await act(async () => {});
+  editSharpness("0.73");
+  await act(async () => {});
+  expect(mocks.createGameProfile).toHaveBeenCalledOnce();
+  expect(mocks.updateProfileConfigFields).toHaveBeenCalledWith(
+    "Test-Game",
+    { vkbasalt_sharpness: 0.73 },
+    "handheld",
+  );
+  const attempts = mocks.captureGameProfile.mock.calls.length;
+  mocks.captureGameProfile.mockImplementation(async () =>
+    created(["game.exe"]),
+  );
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(5000);
+  });
+  expect(mocks.captureGameProfile).toHaveBeenCalledTimes(attempts + 1);
+  expect(mocks.captureGameProfile).toHaveBeenLastCalledWith(
+    "123",
+    "Test Game",
+    "Test-Game",
+  );
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(20000);
+  });
+  expect(mocks.captureGameProfile).toHaveBeenCalledTimes(attempts + 1);
+});
+
+test("a failed automatic profile shows the saved settings again", async () => {
+  startWithoutProfile();
+  mocks.captureGameProfile.mockResolvedValue({ success: false, error: "no" });
+  mocks.createGameProfile.mockResolvedValue({ success: false, error: "disk" });
+  render(<Content />);
+  await act(async () => {});
+  editSharpness("0.73");
+  await act(async () => {});
+  expect(showErrorToast).toHaveBeenCalledWith(
+    "Could not save game profile",
+    "Error: disk",
+  );
+  expect(mocks.updateProfileConfigFields).not.toHaveBeenCalled();
+  expect(sharpnessInput().value).toBe("0.5");
 });

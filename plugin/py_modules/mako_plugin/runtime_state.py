@@ -230,8 +230,8 @@ def _pending_frame_generation_policy(
     multiplier = _integer(
         value.get("multiplier"), "pending.frame_generation_policy.multiplier"
     )
-    if not 2 <= multiplier <= 5:
-        raise ValueError("pending.frame_generation_policy.multiplier must be 2 to 5")
+    if not 2 <= multiplier <= 6:
+        raise ValueError("pending.frame_generation_policy.multiplier must be 2 to 6")
     # Renderers before the Partitioned notice omit the field: the waiting
     # policy is then Fixed or Adaptive.
     partitioned_real_fps = _integer(

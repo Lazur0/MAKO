@@ -27,17 +27,16 @@ const EXTERNAL_TOOLS_COLLAPSED_KEY = "mako-external-tools-collapsed";
 const MANUAL_OVERRIDES_COLLAPSED_KEY = "mako-manual-overrides-collapsed";
 
 const collapseControlStyles = `
-  .MAKO_ConfigCollapseButton_Container > div > div > div > button,
-  .MAKO_ConfigCollapseButton_Container > div > div > div > div > button,
-  .MAKO_WorkaroundsCollapseButton_Container > div > div > div > button,
-  .MAKO_ExternalToolsCollapseButton_Container > div > div > div > button,
-  .MAKO_ManualOverridesCollapseButton_Container > div > div > div > button {
-    height: 10px !important;
-  }
-  .MAKO_WorkaroundsCollapseButton_Container > div > div > div > div > button,
-  .MAKO_ExternalToolsCollapseButton_Container > div > div > div > div > button,
-  .MAKO_ManualOverridesCollapseButton_Container > div > div > div > div > button {
-    height: 10px !important;
+  .MAKO_ConfigCollapseButton_Container button,
+  .MAKO_WorkaroundsCollapseButton_Container button,
+  .MAKO_ExternalToolsCollapseButton_Container button,
+  .MAKO_ManualOverridesCollapseButton_Container button {
+    height: 24px !important;
+    min-height: 24px !important;
+    padding: 0 !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
   }
 `;
 

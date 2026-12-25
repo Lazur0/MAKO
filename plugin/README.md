@@ -42,11 +42,13 @@ If you installed Renderer with pacman, Decky's **Install MAKO Renderer** creates
 
 ## MAKO FG
 
-MAKO FG is bundled with MAKO Renderer. Choose MAKO FG or an optional Lossless Scaling model per game, then restart the game. See [MAKO FG setup](../engine/docs/MAKO-FG.md) for model details and limitations.
+MAKO FG is bundled with MAKO Renderer. Choose MAKO FG or an optional Lossless Scaling model per game; the change applies while the game runs. See [MAKO FG setup](../engine/docs/MAKO-FG.md) for model details and limitations.
 
 ## Panel display
 
-MAKO Decky follows Steam's interface language and falls back to English. Press **R1** to hide or restore explanations and Experimental tags. Warnings, status and recovery errors stay visible. This preference is independent of profiles and collapsed sections.
+MAKO Decky follows Steam's interface language and falls back to English. The panel is split into tabs, switched with **L1** and **R1**. **Now Playing** opens by itself while a game runs and holds every setting for it. **Steam Games** and **Non-Steam Games** open one page per game, where MAKO can be enabled and set up before the first launch. **MAKO Settings** holds the Renderer, launch options and every saved profile, including Default.
+
+Explanations and Experimental tags start hidden. Press **Y** to show or hide them. Warnings, status and recovery errors stay visible. This preference is independent of profiles and collapsed sections.
 
 See the [configuration guide](docs/CONFIGURATION.md) for settings and profiles, [troubleshooting](docs/TROUBLESHOOTING.md) for common problems, and [Collect MAKO Decky Diagnostics](docs/COLLECT_DIAGNOSTICS.md) to create a report.
 

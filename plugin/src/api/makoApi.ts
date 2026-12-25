@@ -548,6 +548,10 @@ export const captureGameProfile = callable<
   [string, string, string?],
   ProfileResult
 >("capture_game_profile");
+export const createGameProfile = callable<
+  [string, string, string?],
+  ProfileResult
+>("create_game_profile");
 export const setCurrentProfile = callable<[string], ProfileResult>(
   "set_current_profile",
 );

@@ -66,7 +66,11 @@ vi.mock("../../src/components/MakoUi", () => ({
       navigation.scroll = fnScrollIntoViewHandler;
       navigation.scrollOwner = scrollIntoViewWhenChildFocused;
     }
-    return <div ref={ref} {...props}>{children}</div>;
+    return (
+      <div ref={ref} {...props}>
+        {children}
+      </div>
+    );
   },
 }));
 vi.mock("@decky/ui", () => ({
@@ -233,11 +237,15 @@ async function open(closeModal = vi.fn(), onReturn = vi.fn()) {
   return closeModal;
 }
 test("the header reports discovery before showing a saved state", async () => {
-  let complete!: (result: { success: boolean; effects: typeof effect[] }) => void;
+  let complete!: (result: {
+    success: boolean;
+    effects: (typeof effect)[];
+  }) => void;
   api.get.mockImplementationOnce(
-    () => new Promise((resolve) => {
-      complete = resolve;
-    }),
+    () =>
+      new Promise((resolve) => {
+        complete = resolve;
+      }),
   );
   await open();
   const status = screen.getByRole("status");
@@ -253,9 +261,10 @@ test("the header reports discovery before showing a saved state", async () => {
 test("one stationary header status covers debounce, serialized saves and hidden controls", async () => {
   const completions: ((result: { success: boolean }) => void)[] = [];
   api.set.mockImplementation(
-    () => new Promise((resolve) => {
-      completions.push(resolve);
-    }),
+    () =>
+      new Promise((resolve) => {
+        completions.push(resolve);
+      }),
   );
   await open();
   const status = screen.getByRole("status");
@@ -264,7 +273,9 @@ test("one stationary header status covers debounce, serialized saves and hidden 
   // Waiting for debounce is already unsaved, even before the RPC starts.
   expect(status.textContent).toBe("Saving...");
   expect(api.set).not.toHaveBeenCalled();
-  expect(screen.queryByText("Saved to this profile and applied live.")).toBeNull();
+  expect(
+    screen.queryByText("Saved to this profile and applied live."),
+  ).toBeNull();
   await act(async () => {
     await vi.advanceTimersByTimeAsync(350);
   });
@@ -287,7 +298,8 @@ test("one stationary header status covers debounce, serialized saves and hidden 
   fireEvent.click(screen.getByText("Show controls"));
   expect(status.closest(".mako-shader-editor-header")).toBeTruthy();
   expect(
-    (screen.getByRole("textbox", { name: "Strength" }) as HTMLInputElement).value,
+    (screen.getByRole("textbox", { name: "Strength" }) as HTMLInputElement)
+      .value,
   ).toBe("0.9");
   // The queued edit's old debounce timer cannot produce another write or status.
   await act(async () => {
@@ -343,9 +355,10 @@ test("an edit during the minimum display interval cancels the old completion tim
 test("slow saves finish their status immediately once the real write completes", async () => {
   let complete!: (result: { success: boolean }) => void;
   api.set.mockImplementationOnce(
-    () => new Promise((resolve) => {
-      complete = resolve;
-    }),
+    () =>
+      new Promise((resolve) => {
+        complete = resolve;
+      }),
   );
   await open();
   fireEvent.change(screen.getByRole("slider"), { target: { value: "0.6" } });
@@ -401,7 +414,9 @@ test("discovery errors never claim the selected shaders have no editable paramet
     screen.queryByText("No editable parameters in the selected shaders."),
   ).toBeNull();
   expect(screen.queryByRole("slider")).toBeNull();
-  expect(screen.queryByText("Saved to this profile and applied live.")).toBeNull();
+  expect(
+    screen.queryByText("Saved to this profile and applied live."),
+  ).toBeNull();
   expect(screen.queryByText("Saving...")).toBeNull();
 });
 test("successful discovery without parameters retains the empty message", async () => {
@@ -552,7 +567,9 @@ test("failed saves stay visible and retry without discarding the edit", async ()
   expect(close).not.toHaveBeenCalled();
   expect(screen.getByRole("alert").textContent).toContain("disk full");
   expect(screen.getByRole("status").textContent).toBe("Changes not saved.");
-  expect(screen.queryByText("Saved to this profile and applied live.")).toBeNull();
+  expect(
+    screen.queryByText("Saved to this profile and applied live."),
+  ).toBeNull();
   expect(screen.queryByText("Saving...")).toBeNull();
   await act(async () => {
     fireEvent.click(screen.getByText("Retry save"));
@@ -752,7 +769,9 @@ function expectInside(region: HTMLElement, element: HTMLElement) {
   const frame = region.getBoundingClientRect();
   const target = element.getBoundingClientRect();
   const scale = frame.height / region.offsetHeight;
-  const inset = region.classList.contains("mako-shader-editor-controls") ? 12 : 4;
+  const inset = region.classList.contains("mako-shader-editor-controls")
+    ? 12
+    : 4;
   expect(target.top).toBeGreaterThanOrEqual(frame.top + inset * scale);
   expect(target.bottom).toBeLessThanOrEqual(frame.bottom - inset * scale);
 }
@@ -978,22 +997,24 @@ function paletteEffect() {
     name: "Nostalgia",
     parameters: Array.from({ length: 16 }, (_, index) => {
       const group = `makoShader_41_${Buffer.from(`Palette${index}`).toString("hex")}_0`;
-      return colorEffect().parameters.slice(0, 3).map((p, component) => ({
-        ...p,
-        key: group.slice(0, -1) + component,
-        label: `Color ${index} [${component + 1}]`,
-        category: "Custom palette",
-        description: "",
-        min: null,
-        max: null,
-        step: null,
-        presentation: {
-          ...p.presentation,
-          group,
-          label: `Color ${index}`,
-          count: 3,
-        },
-      }));
+      return colorEffect()
+        .parameters.slice(0, 3)
+        .map((p, component) => ({
+          ...p,
+          key: group.slice(0, -1) + component,
+          label: `Color ${index} [${component + 1}]`,
+          category: "Custom palette",
+          description: "",
+          min: null,
+          max: null,
+          step: null,
+          presentation: {
+            ...p.presentation,
+            group,
+            label: `Color ${index}`,
+            count: 3,
+          },
+        }));
     }).flat(),
   };
 }
@@ -1003,7 +1024,9 @@ test("a sixteen-colour palette shows swatches and edits one colour without losin
   api.get.mockResolvedValue({ success: true, effects: [palette] });
   api.set.mockResolvedValue({ success: true });
   await open();
-  expect(screen.getAllByRole("button", { name: /^Color \d+$/ })).toHaveLength(16);
+  expect(screen.getAllByRole("button", { name: /^Color \d+$/ })).toHaveLength(
+    16,
+  );
   expect(screen.getAllByRole("textbox")).toHaveLength(3);
   expect(screen.getAllByRole("slider")).toHaveLength(3);
   expect(screen.getAllByText("Custom palette")).toHaveLength(1);
@@ -1022,25 +1045,33 @@ test("a sixteen-colour palette shows swatches and edits one colour without losin
   fireEvent(next, new CustomEvent("vgp_onactivate"));
   expect(next.getAttribute("aria-pressed")).toBe("true");
   expect(first.getAttribute("aria-pressed")).toBe("false");
-  expect((screen.getByRole("textbox", { name: "Red" }) as HTMLInputElement).value)
-    .toBe("0.123456789");
-  await act(async () => { await vi.advanceTimersByTimeAsync(350); });
+  expect(
+    (screen.getByRole("textbox", { name: "Red" }) as HTMLInputElement).value,
+  ).toBe("0.123456789");
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(350);
+  });
   expect(api.set).toHaveBeenCalledExactlyOnceWith("Game A", {
     [palette.parameters[0].key]: 0.345678912,
   });
 
   fireEvent.keyDown(first, { key: "Enter" });
-  expect((screen.getByRole("textbox", { name: "Red" }) as HTMLInputElement).value)
-    .toBe("0.345678912");
-  expect((screen.getByRole("textbox", { name: "Blue" }) as HTMLInputElement).value)
-    .toBe("1.5");
-  expect(first.querySelector('[aria-hidden="true"] > div')?.getAttribute("style"))
-    .toContain("rgb(88, 51, 255)");
+  expect(
+    (screen.getByRole("textbox", { name: "Red" }) as HTMLInputElement).value,
+  ).toBe("0.345678912");
+  expect(
+    (screen.getByRole("textbox", { name: "Blue" }) as HTMLInputElement).value,
+  ).toBe("1.5");
+  expect(
+    first.querySelector('[aria-hidden="true"] > div')?.getAttribute("style"),
+  ).toContain("rgb(88, 51, 255)");
   fireEvent.keyDown(next, { key: " " });
   expect(next.getAttribute("aria-pressed")).toBe("true");
   fireEvent.click(first);
   expect(first.getAttribute("aria-pressed")).toBe("true");
-  await act(async () => { await vi.advanceTimersByTimeAsync(350); });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(350);
+  });
   expect(api.set).toHaveBeenCalledTimes(1);
 });
 
@@ -1051,34 +1082,60 @@ test("palette resets include hidden colours and preserve protected channels", as
     ...p,
     resettable: p.key !== protectedKey,
   }));
-  api.get.mockResolvedValue({ success: true, effects: [{ ...palette, parameters }] });
+  api.get.mockResolvedValue({
+    success: true,
+    effects: [{ ...palette, parameters }],
+  });
   api.set.mockResolvedValue({ success: true });
   await open();
   fireEvent.click(screen.getByRole("button", { name: "Color 15" }));
-  fireEvent.click(screen.getByRole("button", { name: "Reset shader to defaults" }));
-  await act(async () => { await vi.advanceTimersByTimeAsync(350); });
-  expect(api.set).toHaveBeenCalledExactlyOnceWith("Game A", Object.fromEntries(
-    parameters.filter((p) => p.resettable).map((p) => [p.key, null]),
-  ));
-  expect(screen.getByRole("button", { name: "Color 15" }).getAttribute("aria-pressed"))
-    .toBe("true");
+  fireEvent.click(
+    screen.getByRole("button", { name: "Reset shader to defaults" }),
+  );
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(350);
+  });
+  expect(api.set).toHaveBeenCalledExactlyOnceWith(
+    "Game A",
+    Object.fromEntries(
+      parameters.filter((p) => p.resettable).map((p) => [p.key, null]),
+    ),
+  );
+  expect(
+    screen
+      .getByRole("button", { name: "Color 15" })
+      .getAttribute("aria-pressed"),
+  ).toBe("true");
 });
 
 test("palette grouping respects category boundaries, intervening controls and missing metadata", async () => {
   const palette = paletteEffect();
-  api.get.mockResolvedValue({ success: true, effects: [{
-    ...palette,
-    parameters: [
-      ...palette.parameters.slice(0, 6),
-      effect.parameters[1],
-      ...palette.parameters.slice(6, 9),
-      ...palette.parameters.slice(9, 12).map((p) => ({ ...p, category: "Other" })),
-      ...palette.parameters.slice(12, 15).map(({ presentation: _, ...p }) => p),
+  api.get.mockResolvedValue({
+    success: true,
+    effects: [
+      {
+        ...palette,
+        parameters: [
+          ...palette.parameters.slice(0, 6),
+          effect.parameters[1],
+          ...palette.parameters.slice(6, 9),
+          ...palette.parameters
+            .slice(9, 12)
+            .map((p) => ({ ...p, category: "Other" })),
+          ...palette.parameters
+            .slice(12, 15)
+            .map(({ presentation: _, ...p }) => p),
+        ],
+      },
     ],
-  }] });
+  });
   await open();
-  expect(screen.getAllByRole("button", { name: /^Color \d+$/ })).toHaveLength(2);
-  expect(screen.getAllByRole("img", { name: "Colour preview" })).toHaveLength(3);
+  expect(screen.getAllByRole("button", { name: /^Color \d+$/ })).toHaveLength(
+    2,
+  );
+  expect(screen.getAllByRole("img", { name: "Colour preview" })).toHaveLength(
+    3,
+  );
   expect(screen.getByRole("textbox", { name: "Amount" })).toBeTruthy();
   expect(screen.getByRole("textbox", { name: "Color 4 [1]" })).toBeTruthy();
   expect(api.set).not.toHaveBeenCalled();

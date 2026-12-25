@@ -29,8 +29,7 @@ const dllUnavailable = status(false, "dll-unavailable", null, "lsfg-vk");
 const failed = (
   family: "lsfg" | "lsfg-4.0" | "ls1",
   advice: string | null = "lsfg-vk",
-) =>
-  status(false, `${family}-unavailable`, null, advice);
+) => status(false, `${family}-unavailable`, null, advice);
 const none = {
   missing: false,
   incompatible: false,
@@ -49,8 +48,13 @@ interface Props {
 }
 function mount(initial: Props) {
   return renderHook(
-    ({ config, enabled = true, dllMissing = false, lsfg = null, ls1 = null }: Props) =>
-      useModelWarnings({ config, enabled, dllMissing, lsfg, ls1 }),
+    ({
+      config,
+      enabled = true,
+      dllMissing = false,
+      lsfg = null,
+      ls1 = null,
+    }: Props) => useModelWarnings({ config, enabled, dllMissing, lsfg, ls1 }),
     { initialProps: initial },
   );
 }
@@ -68,7 +72,11 @@ test("tested models raise no warning", () => {
 test("a failed check warns its own picker and suggests the branch", () => {
   const saved = config();
   const before = { ...saved };
-  const { result } = mount({ config: saved, lsfg: failed("lsfg"), ls1: passed });
+  const { result } = mount({
+    config: saved,
+    lsfg: failed("lsfg"),
+    ls1: passed,
+  });
   expect(result.current.frameGeneration).toEqual({
     ...none,
     incompatible: true,
@@ -147,7 +155,10 @@ test("hidden pickers raise no warning, even with the DLL missing", () => {
   });
   expect(result.current).toEqual({ frameGeneration: none, scaling: none });
   const unprovisioned = mount({
-    config: config({ frame_generation_provisioned: false, scaling_enabled: false }),
+    config: config({
+      frame_generation_provisioned: false,
+      scaling_enabled: false,
+    }),
     dllMissing: true,
   });
   expect(unprovisioned.result.current).toEqual({
@@ -192,10 +203,20 @@ test("LSFG 4.0 that this Lossless Scaling version lacks has its own warning and 
 
 test("LSFG 4.0 shares the LSFG missing, untested and unverified notices", () => {
   const next = config({ lsfg_model: "lsfg-4.0" });
-  const missing = mount({ config: next, dllMissing: true, lsfg: failed("lsfg-4.0") });
-  expect(missing.result.current.frameGeneration).toEqual({ ...none, missing: true });
+  const missing = mount({
+    config: next,
+    dllMissing: true,
+    lsfg: failed("lsfg-4.0"),
+  });
+  expect(missing.result.current.frameGeneration).toEqual({
+    ...none,
+    missing: true,
+  });
   const tested = mount({ config: next, lsfg: status(true, null, false, null) });
-  expect(tested.result.current.frameGeneration).toEqual({ ...none, untested: true });
+  expect(tested.result.current.frameGeneration).toEqual({
+    ...none,
+    untested: true,
+  });
   const inconclusive = mount({ config: next, lsfg: unverified });
   expect(inconclusive.result.current.frameGeneration).toEqual({
     ...none,
@@ -203,7 +224,10 @@ test("LSFG 4.0 shares the LSFG missing, untested and unverified notices", () => 
   });
   // LSFG 4.0 saved behind MAKO FG raises nothing.
   const hidden = mount({
-    config: config({ lsfg_model: "lsfg-4.0", frame_generation_model: "mako-fg" }),
+    config: config({
+      lsfg_model: "lsfg-4.0",
+      frame_generation_model: "mako-fg",
+    }),
     dllMissing: true,
     lsfg: failed("lsfg-4.0", "public"),
   });

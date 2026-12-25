@@ -1,5 +1,4 @@
 import {
-  useEffect,
   useState,
   type ComponentProps,
   type ComponentType,
@@ -9,12 +8,12 @@ import { FileSelectionType, openFilePicker } from "@decky/api";
 import type { CustomShaderEffect } from "../../api/makoApi";
 import {
   DialogButton,
-  Dropdown,
   Field,
   PanelSectionRow,
   SliderField,
   ToggleField,
 } from "@decky/ui";
+import { MakoDropdown } from "../MakoDropdown";
 import {
   EXTERNAL_VULKAN_LAYER_NONE,
   EXTERNAL_VULKAN_LAYER_VKBASALT,
@@ -56,7 +55,7 @@ import {
 } from "../../config/configSchema";
 import t from "../../i18n/i18n";
 import { MakoInfo } from "../MakoInfo";
-import { makoDialogButtonStyle, MakoFocusable, MakoInlineTip, MakoRestartLabel, MakoRevealed } from "../MakoUi";
+import { MakoFocusable, MakoInlineTip, MakoRestartLabel, MakoRevealed } from "../MakoUi";
 import type { ConfigurationControlProps } from "./types";
 import { EffectsChecklist } from "./shaders/EffectsChecklist";
 
@@ -154,7 +153,6 @@ export function ShadersConfigurationGroup({
 }: ShadersConfigurationGroupProps) {
   const [busy, setBusy] = useState(false);
   const [shaderError, setShaderError] = useState("");
-  const [focusedAction, setFocusedAction] = useState<"delete" | null>(null);
   const runShaderAction = async (action: () => Promise<void>) => {
     setBusy(true);
     setShaderError("");
@@ -181,9 +179,6 @@ export function ShadersConfigurationGroup({
       : config.vkbasalt_shader.split(":");
   const deleteDisabled =
     busy || !selectedEffects.some((id) => id.startsWith("custom/"));
-  useEffect(() => {
-    if (deleteDisabled) setFocusedAction(null);
-  }, [deleteDisabled]);
   const sharpeningOptions = [
     {
       data: VKBASALT_SHARPENING_NONE,
@@ -335,7 +330,7 @@ export function ShadersConfigurationGroup({
           }
           description={t(
             "CONFIG_ENABLE_VKBASALT_DESC",
-            "Enable before launch for bundled sharpening, anti-aliasing, and shaders. No separate install. If effects are invisible, try Windowed or Borderless Fullscreen mode.",
+            "Bundled sharpening, anti-aliasing, and shaders. They switch live only if the game started with shaders on; otherwise restart it. If effects are invisible, try Windowed or Borderless Fullscreen mode.",
           )}
           bottomSeparator={vkBasaltEnabled ? undefined : "none"}
           checked={vkBasaltEnabled}
@@ -475,17 +470,10 @@ export function ShadersConfigurationGroup({
                   }}
                 >
                   <ShaderActionButton
-                    className="Mako_DialogButton Mako_DialogButton--danger"
                     style={{
                       ...customShaderButtonStyle,
                       width: "100%",
-                      ...makoDialogButtonStyle(
-                        focusedAction === "delete" && !deleteDisabled,
-                        "danger",
-                      ),
                     }}
-                    onGamepadFocus={() => setFocusedAction("delete")}
-                    onGamepadBlur={() => setFocusedAction(null)}
                     disabled={deleteDisabled}
                     onClick={() =>
                       runShaderAction(() =>
@@ -522,7 +510,7 @@ export function ShadersConfigurationGroup({
               childrenLayout="below"
               childrenContainerWidth="max"
             >
-              <Dropdown
+              <MakoDropdown
                 rgOptions={sharpeningOptions}
                 selectedOption={config.vkbasalt_sharpening}
                 onChange={(option) =>
@@ -587,7 +575,7 @@ export function ShadersConfigurationGroup({
               childrenLayout="below"
               childrenContainerWidth="max"
             >
-              <Dropdown
+              <MakoDropdown
                 rgOptions={antialiasingOptions}
                 selectedOption={config.vkbasalt_antialiasing}
                 onChange={(option) =>

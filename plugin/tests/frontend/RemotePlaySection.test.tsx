@@ -63,7 +63,7 @@ afterEach(() => {
   vi.clearAllMocks();
   vi.useRealTimers();
 });
-test("flushes edits, installs, refreshes profile lists and restores with danger styling", async () => {
+test("flushes edits, installs, refreshes profile lists and restores", async () => {
   const onPrepare = vi.fn(async () => undefined);
   const onChanged = vi.fn();
   render(<RemotePlaySection onPrepare={onPrepare} onChanged={onChanged} />);
@@ -77,7 +77,6 @@ test("flushes edits, installs, refreshes profile lists and restores with danger 
   const remove = await screen.findByRole("button", {
     name: "Remove Remote Play Override",
   });
-  expect(remove.parentElement?.className).toContain("Mako_BrandButton--danger");
   expect(onPrepare).toHaveBeenCalledOnce();
   expect(onChanged).toHaveBeenCalledOnce();
   fireEvent.click(remove);
@@ -147,7 +146,8 @@ test("a Steam update offers a one-click reapply instead of removal", async () =>
     managed: true,
     conflict: true,
     steam_updated: true,
-    message: "Steam updated its streaming client. Close any streams, then refresh Remote Play to reapply the override.",
+    message:
+      "Steam updated its streaming client. Close any streams, then refresh Remote Play to reapply the override.",
   });
   render(<RemotePlaySection onPrepare={onPrepare} />);
   const reapply = await screen.findByRole("button", {
@@ -156,9 +156,6 @@ test("a Steam update offers a one-click reapply instead of removal", async () =>
   await waitFor(() =>
     expect((reapply as HTMLButtonElement).disabled).toBe(false),
   );
-  expect(reapply.parentElement?.className).not.toContain(
-    "Mako_BrandButton--danger",
-  );
   expect(screen.getByRole("status").textContent).toContain("Needs attention");
   expect(screen.getByRole("alert").textContent).toContain(
     "Close any streams, then reapply the override.",
@@ -166,7 +163,6 @@ test("a Steam update offers a one-click reapply instead of removal", async () =>
   const remove = screen.getByRole("button", {
     name: "Remove Remote Play Override",
   });
-  expect(remove.parentElement?.className).toContain("Mako_BrandButton--danger");
   fireEvent.click(reapply);
   await waitFor(() => expect(installRemotePlayOverride).toHaveBeenCalledOnce());
   expect(onPrepare).toHaveBeenCalledOnce();
@@ -332,7 +328,6 @@ test("shows the remembered status until the first poll and acts only on a live o
   const remove = screen.getByRole("button", {
     name: "Remove Remote Play Override",
   });
-  expect(remove.parentElement?.className).toContain("Mako_BrandButton--danger");
   expect(
     screen.getByText("Override installed — waiting for a stream"),
   ).toBeTruthy();
@@ -355,9 +350,13 @@ test("a failed first poll drops the restored status and later failures keep live
       onStatus={onStatus}
     />,
   );
-  expect(screen.getByRole("button", { name: "Remove Remote Play Override" })).toBeTruthy();
+  expect(
+    screen.getByRole("button", { name: "Remove Remote Play Override" }),
+  ).toBeTruthy();
   await waitFor(() => expect(onStatus).toHaveBeenCalledWith(null));
-  expect(screen.queryByRole("button", { name: "Remove Remote Play Override" })).toBeNull();
+  expect(
+    screen.queryByRole("button", { name: "Remove Remote Play Override" }),
+  ).toBeNull();
   unmount();
 
   onStatus.mockClear();

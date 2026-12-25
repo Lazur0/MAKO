@@ -10,55 +10,16 @@ vi.mock("@decky/ui", () => ({
 }));
 
 import {
-  MakoButtonTheme,
   MakoExperimentalBadge,
   MakoExperimentalSettingLabel,
   MakoInlineTip,
   MakoReleaseIdentity,
   MakoRestartLabel,
-  MakoRevealed,
   MakoSectionHeader,
   MakoSectionTail,
-  makoDialogButtonStyle,
 } from "../../src/components/MakoUi";
 
 afterEach(cleanup);
-
-describe("MAKO revealed rows", () => {
-  test("tints revealed rows across Steam's full field width without indenting them", () => {
-    window.SP_REACT = React;
-    render(
-      <MakoRevealed>
-        <div>Child option</div>
-        <MakoRevealed>
-          <div>Grandchild option</div>
-        </MakoRevealed>
-      </MakoRevealed>,
-    );
-    const outer = screen.getByText("Child option").parentElement as HTMLElement;
-    expect(outer.getAttribute("data-mako-revealed")).toBe("true");
-    expect(outer.getAttribute("data-mako-revealed-depth")).toBe("1");
-    // The band reaches as far as Steam's fields and their focus highlight, and gives the rows their width back.
-    expect([outer.style.marginLeft, outer.style.marginRight]).toEqual(["-16px", "-16px"]);
-    expect([outer.style.paddingLeft, outer.style.paddingRight]).toEqual(["16px", "16px"]);
-    expect(outer.style.borderLeft).toBe("");
-    const inner = screen.getByText("Grandchild option").parentElement as HTMLElement;
-    expect(inner.getAttribute("data-mako-revealed-depth")).toBe("2");
-    expect(inner.parentElement).toBe(outer);
-    expect([inner.style.marginLeft, inner.style.paddingLeft]).toEqual(["-16px", "16px"]);
-    // One bar per level, blue then purple, side by side at the left edge, above the focus highlight.
-    const accent = (band: HTMLElement) =>
-      [...band.children].find((child) => child.getAttribute("data-mako-revealed-accent")) as HTMLElement;
-    expect([accent(outer).style.left, accent(inner).style.left]).toEqual(["0px", "6px"]);
-    expect([accent(outer).style.background, accent(inner).style.background]).toEqual([
-      "rgba(131, 191, 240, 0.6)",
-      "rgba(169, 139, 216, 0.75)",
-    ]);
-    expect(accent(outer).style.width).toBe("3px");
-    expect(accent(outer).style.zIndex).toBe("3");
-    expect(accent(outer).getAttribute("aria-hidden")).toBe("true");
-  });
-});
 
 describe("MAKO release identity", () => {
   test("renders the version and codename at half opacity", () => {
@@ -75,16 +36,17 @@ describe("MAKO release identity", () => {
 });
 
 describe("MAKO section headers", () => {
-  test("centers the title above the solid dense-purple four-pixel divider", () => {
+  test("underlines the title with a thin neutral divider", () => {
     window.SP_REACT = React;
 
     render(<MakoSectionHeader>Spatial Scaling</MakoSectionHeader>);
 
     const heading = screen.getByText("Spatial Scaling");
-    expect(heading.style.textAlign).toBe("center");
-    expect(heading.style.borderBottom).toBe("4px solid rgb(85, 56, 120)");
+    expect(heading.style.borderBottom).toBe(
+      "1px solid rgba(255, 255, 255, 0.2)",
+    );
     expect(heading.style.borderImage).toBe("");
-    expect(heading.parentElement?.style.marginTop).toBe("26px");
+    expect(heading.parentElement?.style.marginTop).toBe("16px");
   });
 
   test("adds the standard trailing space after custom section content", () => {
@@ -160,38 +122,17 @@ describe("MAKO experimental badges", () => {
   });
 });
 
-describe("MAKO button theme", () => {
-  test("matches dialog-button hover and focus to each button palette", () => {
-    window.SP_REACT = React;
-
-    const { container } = render(<MakoButtonTheme />);
-    const theme = container.querySelector("style")?.textContent;
-
-    expect(theme).toContain(".Mako_DialogButton:not(.disabled)");
-    expect(theme).toContain(".Mako_DialogButton--danger:not(.disabled)");
-    expect(theme).toContain("#0d6875");
-    expect(theme).toContain("#913852");
-    expect(theme).toContain("outline: 2px solid #52d5e8");
-    expect(theme).toContain(".Mako_BrandButton--danger button:focus");
-    expect(theme).toContain("outline: 2px solid #e36a79");
-    expect(makoDialogButtonStyle(true).outline).toBe("2px solid #52d5e8");
-    expect(makoDialogButtonStyle(true, "danger").outline).toBe(
-      "2px solid #e36a79",
-    );
-  });
-});
-
 describe("MAKO inline tips", () => {
-  test("uses the blue information treatment by default", () => {
+  test("reads like a Steam field description by default", () => {
     render(<MakoInlineTip>Performance context</MakoInlineTip>);
 
     const info = screen.getByRole("note");
     expect(info.getAttribute("data-tone")).toBe("info");
-    expect(info.style.borderLeft).toContain("131, 191, 240");
-    expect(info.style.background).toContain("24, 67, 94");
+    expect(info.style.color).toBe("rgb(139, 146, 154)");
+    expect(info.style.background).toBe("");
   });
 
-  test("uses the orange warning treatment when requested", () => {
+  test("colours a warning without framing it", () => {
     render(
       <MakoInlineTip tone="warning">
         This option adds runtime overhead
@@ -200,7 +141,7 @@ describe("MAKO inline tips", () => {
 
     const warning = screen.getByRole("note");
     expect(warning.getAttribute("data-tone")).toBe("warning");
-    expect(warning.style.borderLeft).toContain("244, 162, 89");
-    expect(warning.style.background).toContain("104, 59, 19");
+    expect(warning.style.color).toBe("rgb(247, 217, 180)");
+    expect(warning.style.background).toBe("");
   });
 });

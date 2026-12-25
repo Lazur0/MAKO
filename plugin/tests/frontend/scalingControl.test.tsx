@@ -3,6 +3,9 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 vi.mock("@decky/ui", () => ({
+  Focusable: ({ children }: { children: React.ReactNode }) => (
+    <div>{children}</div>
+  ),
   DialogButton: ({
     children,
     onClick,
@@ -157,9 +160,15 @@ describe("Scaling controls", () => {
         onConfigChange={onConfigChange}
       />,
     );
-    const toggle = screen.getByRole("button", { name: "Anti-Alias Before Scaling" });
+    const toggle = screen.getByRole("button", {
+      name: "Anti-Alias Before Scaling",
+    });
     expect(toggle.getAttribute("data-checked")).toBe("false");
-    expect(screen.getByText(/Smooths jagged edges with SMAA at the game's resolution/)).toBeTruthy();
+    expect(
+      screen.getByText(
+        /Smooths jagged edges with SMAA at the game's resolution/,
+      ),
+    ).toBeTruthy();
     fireEvent.click(toggle);
     expect(onConfigChange).toHaveBeenCalledWith(SCALING_ANTI_ALIASING, true);
 
@@ -175,7 +184,9 @@ describe("Scaling controls", () => {
           onConfigChange={onConfigChange}
         />,
       );
-      expect(screen.queryByRole("button", { name: "Anti-Alias Before Scaling" })).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "Anti-Alias Before Scaling" }),
+      ).toBeNull();
     }
 
     // Ultra Performance runs MAKO Scaler whatever method is saved.
@@ -197,6 +208,50 @@ describe("Scaling controls", () => {
         .getAttribute("data-checked"),
     ).toBe("true");
   });
+  test("one LS1 entry switches its lighter model with Performance Mode", () => {
+    window.SP_REACT = React;
+    const onConfigChange = vi.fn(async () => undefined);
+    const panel = (changes: object) => (
+      <ScalingControl
+        config={{ ...getDefaults(), scaling_enabled: true, ...changes }}
+        onConfigChange={onConfigChange}
+      />
+    );
+    const performanceMode = () =>
+      screen.queryByRole("button", { name: "Performance Mode" });
+    const picker = () => screen.getByRole("button", { name: "Scaling Method" });
+    const { rerender } = render(panel({ scaling_method: SCALING_METHOD_LS1 }));
+
+    expect(performanceMode()?.getAttribute("data-checked")).toBe("false");
+    fireEvent.click(performanceMode()!);
+    expect(onConfigChange).toHaveBeenLastCalledWith(
+      SCALING_METHOD,
+      "ls1-performance",
+    );
+
+    rerender(panel({ scaling_method: "ls1-performance" }));
+    expect(picker().getAttribute("data-selected")).toBe(SCALING_METHOD_LS1);
+    expect(performanceMode()?.getAttribute("data-checked")).toBe("true");
+    // Choosing LS1 again must not switch Performance Mode off.
+    onConfigChange.mockClear();
+    fireEvent.click(picker());
+    expect(onConfigChange).not.toHaveBeenCalled();
+    fireEvent.click(performanceMode()!);
+    expect(onConfigChange).toHaveBeenLastCalledWith(
+      SCALING_METHOD,
+      SCALING_METHOD_LS1,
+    );
+
+    for (const changes of [
+      { scaling_method: "mako" },
+      { scaling_method: SCALING_METHOD_NATIVE },
+      // Ultra Performance runs MAKO Scaler whatever method is saved.
+      { scaling_method: "ls1-performance", ultra_performance: true },
+    ]) {
+      rerender(panel(changes));
+      expect(performanceMode()).toBeNull();
+    }
+  });
   test("LS1 stays selectable without Lossless Scaling and built-in scaling stays editable", () => {
     window.SP_REACT = React;
     const onConfigChange = vi.fn(async () => undefined);
@@ -206,8 +261,8 @@ describe("Scaling controls", () => {
         onConfigChange={onConfigChange}
       />,
     );
-    expect(screen.getByText("LS1 Quality")).toBeTruthy();
-    expect(screen.getByText("LS1 Performance")).toBeTruthy();
+    expect(screen.getByText("LS1")).toBeTruthy();
+    expect(screen.queryByText("LS1 Performance")).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Scaling Method" }));
     expect(onConfigChange).toHaveBeenCalledWith(
@@ -260,7 +315,7 @@ describe("Scaling controls", () => {
         warning.compareDocumentPosition(picker) &
           Node.DOCUMENT_POSITION_FOLLOWING,
       ).toBeTruthy();
-      expect(picker.getAttribute("data-selected")).toBe(method);
+      expect(picker.getAttribute("data-selected")).toBe(SCALING_METHOD_LS1);
       expect((picker as HTMLButtonElement).disabled).toBe(false);
       expect(saved.scaling_method).toBe(method);
       expect(onConfigChange).not.toHaveBeenCalled();
@@ -276,9 +331,9 @@ describe("Scaling controls", () => {
     );
 
     const enabled = screen.getByRole("button", {
-      name: "Enable Scaling (Restart) Experimental",
+      name: "Enable Scaling Experimental",
     });
-    expect(screen.getByText("(Restart)")).toBeTruthy();
+    expect(screen.queryByText("(Restart)")).toBeNull();
     expect(
       screen
         .getByText("Experimental")
@@ -310,7 +365,7 @@ describe("Scaling controls", () => {
     expect(
       screen
         .getByRole("button", {
-          name: "Enable Scaling (Restart) Experimental",
+          name: "Enable Scaling Experimental",
         })
         .getAttribute("data-bottom-separator"),
     ).toBe("default");
@@ -327,8 +382,8 @@ describe("Scaling controls", () => {
     expect(factor.getAttribute("data-notch-ticks-visible")).toBe("true");
     expect(screen.getByText("MAKO Scaler")).toBeTruthy();
     expect(screen.getByText("Native Resolution")).toBeTruthy();
-    expect(screen.getByText("LS1 Quality")).toBeTruthy();
-    expect(screen.getByText("LS1 Performance")).toBeTruthy();
+    expect(screen.getByText("LS1")).toBeTruthy();
+    expect(screen.queryByText("LS1 Performance")).toBeNull();
     expect(
       screen.getByText(
         /If the game sets window size, lower its resolution in-game first/,
@@ -344,7 +399,7 @@ describe("Scaling controls", () => {
     expect(screen.queryByText(/private scaler rebuild/)).toBeNull();
     expect(
       screen.getByText(
-        /Enable before launch for Lossless Scaling or MAKO Scaler/,
+        /Turns Lossless Scaling or MAKO Scaler on or off, also while the game runs/,
       ),
     ).toBeTruthy();
     expect(
@@ -523,7 +578,11 @@ describe("Scaling controls", () => {
     window.SP_REACT = React;
     render(
       <ScalingControl
-        config={{ ...getDefaults(), scaling_enabled: true, scaling_method: SCALING_METHOD_MAKO }}
+        config={{
+          ...getDefaults(),
+          scaling_enabled: true,
+          scaling_method: SCALING_METHOD_MAKO,
+        }}
         runtimeActivationSupported={false}
         runtimeInactiveReason="offscreen-x11-window"
         onConfigChange={vi.fn(async () => undefined)}
@@ -637,7 +696,7 @@ describe("Scaling controls", () => {
     expect(
       (
         screen.getByRole("button", {
-          name: "Enable Scaling (Restart) Experimental",
+          name: "Enable Scaling Experimental",
         }) as HTMLButtonElement
       ).disabled,
     ).toBe(true);

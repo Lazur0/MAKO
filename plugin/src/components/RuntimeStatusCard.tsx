@@ -1,4 +1,5 @@
 import { PanelSectionRow } from "@decky/ui";
+import { useEffect, useState } from "react";
 import type { ProfileDetails } from "../api/makoApi";
 import type { ConfigurationData } from "../config/configSchema";
 import { frameGenerationModelShortLabel } from "../config/frameGenerationModelChoice";
@@ -100,10 +101,10 @@ function StatusDetail({
         marginTop: "2px",
       }}
     >
-      <span style={{ color: "#839da5" }}>{label}</span>
+      <span style={{ color: "#8b929a" }}>{label}</span>
       <span
         style={{
-          color: "#d7e7eb",
+          color: "#ffffff",
           textAlign: "right",
           overflowWrap: "anywhere",
         }}
@@ -142,18 +143,17 @@ function StatusRow({
           height: "7px",
           marginTop: "3px",
           borderRadius: "50%",
-          background: active ? "#5fe3b1" : "#738891",
-          boxShadow: active ? "0 0 7px rgba(95, 227, 177, 0.55)" : "none",
+          background: active ? "#59bf40" : "#8b929a",
         }}
       />
       <div style={{ minWidth: 0 }}>
-        <div style={{ color: "#edf8fb", fontSize: "10px", fontWeight: 650 }}>
+        <div style={{ color: "#ffffff", fontSize: "10px", fontWeight: 650 }}>
           {label}
         </div>
         <div
           style={{
             marginTop: "2px",
-            color: "#b6c9cf",
+            color: "#8b929a",
             fontSize: "9px",
             lineHeight: 1.3,
           }}
@@ -205,6 +205,42 @@ function StatusFooterNotices({ notices }: { notices: StatusNotice[] }) {
   );
 }
 
+/** The official engine rejects a whole configuration above this multiplier. */
+const OFFICIAL_ENGINE_MULTIPLIER_MAX = 5;
+/** Time for a running game to read a saved change and for its status to arrive. */
+const ENGINE_READ_GRACE_MS = 4000;
+
+/** The saved multiplier the running game's engine has refused, or null. */
+function useRefusedMultiplier(
+  runtimeState: RuntimeScalingUiState,
+  activeConfig?: Partial<
+    Pick<
+      ConfigurationData,
+      "adaptive" | "multiplier" | "adaptive_max_multiplier"
+    >
+  >,
+): number | null {
+  const saved = activeConfig?.adaptive
+    ? activeConfig.adaptive_max_multiplier
+    : activeConfig?.multiplier;
+  const read = runtimeState.frameGenerationRequestedMultiplier;
+  const refused =
+    saved !== undefined &&
+    saved > OFFICIAL_ENGINE_MULTIPLIER_MAX &&
+    read !== null &&
+    read <= OFFICIAL_ENGINE_MULTIPLIER_MAX
+      ? saved
+      : null;
+  const [confirmed, setConfirmed] = useState<number | null>(null);
+  useEffect(() => {
+    setConfirmed(null);
+    if (refused === null) return;
+    const timer = setTimeout(() => setConfirmed(refused), ENGINE_READ_GRACE_MS);
+    return () => clearTimeout(timer);
+  }, [refused]);
+  return refused === null ? null : confirmed;
+}
+
 export function RuntimeStatusCard({
   runtimeState,
   activeConfig,
@@ -218,12 +254,21 @@ export function RuntimeStatusCard({
     | "frame_generation_enabled"
     | "scaling_enabled"
   > &
-    Partial<Pick<ConfigurationData, "gpu_headroom_percent">>;
+    Partial<
+      Pick<
+        ConfigurationData,
+        | "gpu_headroom_percent"
+        | "adaptive"
+        | "multiplier"
+        | "adaptive_max_multiplier"
+      >
+    >;
 }) {
   const frameGenerationUnavailable = frameGenerationUnavailableMessage(
     runtimeState.frameGenerationUnavailableReason,
   );
   const split = livePartitionedSplit(runtimeState);
+  const refusedMultiplier = useRefusedMultiplier(runtimeState, activeConfig);
   // Configuration explains absent telemetry; it must not override live reports.
   const featuresOff =
     !runtimeState.hasContext &&
@@ -241,6 +286,16 @@ export function RuntimeStatusCard({
   const pendingNotice =
     runtimeState.frameGenerationPending || runtimeState.scalingPending;
   const notices: StatusNotice[] = [];
+  if (refusedMultiplier !== null) {
+    notices.push({
+      key: "multiplier-refused",
+      content: t(
+        "LIVE_STATUS_MULTIPLIER_REFUSED",
+        "This game's engine does not support {multiplier}×, so it ignores every change until you lower the multiplier. If MAKO Settings offers Update MAKO Renderer, install it, then restart the game. Flatpak games support up to 5×.",
+        { multiplier: refusedMultiplier },
+      ),
+    });
+  }
 
   const runningProfile = runtimeState.runningProfileName;
   if (runningProfile) {
@@ -288,15 +343,6 @@ export function RuntimeStatusCard({
     }
   }
 
-  if (runtimeState.frameGenerationEnabled) {
-    notices.push({
-      key: "frame-generation-menu-policy",
-      content: t(
-        "LIVE_STATUS_FG_MENU_SUSPENDED",
-        "Frame Generation is disabled while a Steam or Decky menu is open.",
-      ),
-    });
-  }
   if (runtimeState.supersamplingActive) {
     notices.push({
       key: "supersampling",
@@ -418,7 +464,7 @@ export function RuntimeStatusCard({
             >
               <span
                 style={{
-                  color: runtimeState.hasContext ? makoAccentColor : "#93a5ab",
+                  color: runtimeState.hasContext ? makoAccentColor : "#8b929a",
                   fontSize: "8.5px",
                   fontWeight: 600,
                   textTransform: "uppercase",
@@ -437,7 +483,7 @@ export function RuntimeStatusCard({
                 style={{
                   padding: "8px 10px",
                   borderTop: makoPanelDivider,
-                  color: "#b6c9cf",
+                  color: "#8b929a",
                   fontSize: "10px",
                   lineHeight: 1.4,
                 }}

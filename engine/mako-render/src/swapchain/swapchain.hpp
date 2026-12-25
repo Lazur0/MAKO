@@ -33,6 +33,7 @@
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -161,6 +162,31 @@ namespace mako::layer {
         bool directSpatialOutput = false,
         VkImageUsageFlags supportedUsage = ~VkImageUsageFlags{0});
 
+    /// Global files and precision a private backend or scaler is built from.
+    struct PrivateResourceInputs {
+        std::optional<std::string> dll;
+        bool fp16{true};
+        /// Only the licensed scaler and LSFG read the DLL.
+        [[nodiscard]] bool sameBackend(const PrivateResourceInputs& other,
+                const ls::FrameGenerationModel model) const {
+            return this->fp16 == other.fp16 &&
+                (model != ls::FrameGenerationModel::LosslessScaling ||
+                    this->dll == other.dll);
+        }
+        friend bool operator==(const PrivateResourceInputs&,
+            const PrivateResourceInputs&) = default;
+    };
+
+    /// What this process prepared at startup for live profile changes, and
+    /// the inputs new private resources must use.
+    struct LiveProfileUpdate {
+        bool frameGenerationProvisioning{false};
+        bool scaling{false};
+        bool swapchainContract{false};
+        PrivateResourceInputs inputs;
+        std::optional<std::filesystem::path> scalingShaderDll;
+    };
+
     /// swapchain context for a layer instance
     class Swapchain {
     public:
@@ -173,7 +199,7 @@ namespace mako::layer {
         Swapchain(const vk::Vulkan& vk, backend::Instance* backend,
             ls::GameConf profile, SwapchainInfo info,
             std::optional<std::filesystem::path> scalingShaderDll,
-            bool fp16Requested,
+            PrivateResourceInputs inputs,
             std::optional<bool> gamescopeHdrActive,
             bool gamescopeDetected, bool hdrExposureDisabled,
             std::optional<uint32_t> gamescopeRefreshHz,
@@ -199,6 +225,20 @@ namespace mako::layer {
         }
         void setOverlayTelemetryPaths(present_diagnostics::RuntimeHealthPaths paths) {
             this->overlayTelemetryPaths = std::move(paths);
+        }
+        /// Root's process-wide backends, one per model used so far. Root
+        /// outlives its swapchain contexts and never removes a backend.
+        struct FrameGenerationBackendHooks {
+            /// Return the backend that runs this profile's model, starting it
+            /// when needed. Throws when that model cannot start.
+            std::function<backend::Instance&(const vk::Vulkan&, const ls::GameConf&)> acquire;
+            /// A context now runs this profile's model.
+            std::function<void(const ls::GameConf&)> committed;
+            /// This profile's model could not replace the running one.
+            std::function<void(const ls::GameConf&)> failed;
+        };
+        void setFrameGenerationBackendHooks(FrameGenerationBackendHooks hooks) {
+            this->backendHooks = std::move(hooks);
         }
         /// The saved model that could not start in this process, if any.
         void setFrameGenerationModelFallback(std::optional<ls::FrameGenerationModel> savedModel) {
@@ -265,7 +305,8 @@ namespace mako::layer {
         [[nodiscard]] ProfileUpdateDecision updateProfile(
             const ls::GameConf& profile, uint64_t runtimeStateRevision,
             const ls::GameConf* requestedProfile = nullptr,
-            bool processRestartPending = false);
+            bool processRestartPending = false,
+            const LiveProfileUpdate* live = nullptr);
 
         /// After the lower WSI has consumed this present's wait semaphores,
         /// convert one successful result into VK_ERROR_OUT_OF_DATE_KHR for a
@@ -488,6 +529,8 @@ namespace mako::layer {
             // The saved choice; only MAKO Scaler applies it.
             bool antiAliasing{false};
             ls::HdrQuality hdrQuality{ls::HdrQuality::Quality};
+            bool fp16{true};
+            std::optional<std::filesystem::path> shaderDll;
 
             [[nodiscard]] bool appliesAntiAliasing() const {
                 return this->antiAliasing && this->method == ls::ScalingMethod::Mako;
@@ -500,6 +543,7 @@ namespace mako::layer {
                     const SpatialResourceRequest& left,
                     const SpatialResourceRequest& right) {
                 return left.method == right.method &&
+                    left.fp16 == right.fp16 && left.shaderDll == right.shaderDll &&
                     left.sharpness == right.sharpness &&
                     left.appliesAntiAliasing() == right.appliesAntiAliasing() &&
                     ls::hdrCompactBuffers(left.hdrQuality) == ls::hdrCompactBuffers(right.hdrQuality);
@@ -508,11 +552,19 @@ namespace mako::layer {
 
         struct FrameGenerationResourceRequest {
             ls::GameConf profile;
+            PrivateResourceInputs inputs;
 
             friend bool operator==(
                     const FrameGenerationResourceRequest& left,
                     const FrameGenerationResourceRequest& right) {
-                return frameGenerationContextSettings(left.profile) ==
+                return ls::sameFrameGenerationModelChoice(
+                        left.profile, right.profile) &&
+                    left.profile.gpu == right.profile.gpu &&
+                    left.inputs.sameBackend(right.inputs,
+                        right.profile.frame_generation_model) &&
+                    left.profile.ultra_performance ==
+                        right.profile.ultra_performance &&
+                    frameGenerationContextSettings(left.profile) ==
                         frameGenerationContextSettings(right.profile) &&
                     generatedFrameCapacityForProfile(left.profile) ==
                         generatedFrameCapacityForProfile(right.profile);
@@ -521,6 +573,8 @@ namespace mako::layer {
 
         struct FrameGenerationResources {
             bool hdrReducedPrecision{false};
+            // The backend that owns the context below.
+            backend::Instance* instance{nullptr};
             // Context must be destroyed before the exported Vulkan resources
             // it imports. Members are destroyed in reverse declaration order.
             std::vector<vk::Image> sourceImages;
@@ -597,6 +651,7 @@ namespace mako::layer {
         bool externalPresentFenceLogged{false};
 
         backend::Instance* instance{nullptr};
+        FrameGenerationBackendHooks backendHooks;
         ls::owned_ptr<ls::R<backend::Context>> ctx;
         FrameState frameState;
         RecoveryState recoveryState;
@@ -688,6 +743,15 @@ namespace mako::layer {
         bool hdrExposureDisabled{true};
         std::optional<std::filesystem::path> scalingShaderDll;
         bool fp16Requested{true};
+        // What the running frame-generation backend was built from.
+        PrivateResourceInputs backendInputs;
+        [[nodiscard]] bool backendChoiceChanged(
+                const FrameGenerationResourceRequest& request) const {
+            return !ls::sameFrameGenerationModelChoice(request.profile, this->profile) ||
+                request.profile.gpu != this->profile.gpu ||
+                !this->backendInputs.sameBackend(request.inputs,
+                    request.profile.frame_generation_model);
+        }
         ls::GameConf profile;
         SwapchainInfo info;
 
@@ -745,7 +809,7 @@ namespace mako::layer {
         void ensureFrameGenerationExecutionResources(const vk::Vulkan& vk);
         [[nodiscard]] FrameGenerationResources buildFrameGenerationResources(
             const vk::Vulkan& vk, const SwapchainColorPipeline& pipeline,
-            const ls::GameConf& resourceProfile);
+            const ls::GameConf& resourceProfile, bool backendChanged = false);
         void commitFrameGenerationResources(
             FrameGenerationResources resources,
             const ls::GameConf& resourceProfile,
